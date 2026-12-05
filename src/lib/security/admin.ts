@@ -1,1 +1,1 @@
-export { requireAdmin, type RequireAdminResult } from "@/lib/supabase/admin";
+export { requireAdmin, type RequireAdminResult } from "../supabase/admin.ts";

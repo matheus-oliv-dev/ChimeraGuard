@@ -45,7 +45,7 @@ export class TokenBudgetGuard {
    */
   public evaluateBudget(
     fingerprint: string,
-    config: ChimeraConfig = DEFAULT_OBSIDIAN_CONFIG,
+    config: ObsidianConfig = DEFAULT_OBSIDIAN_CONFIG,
     forceAI: boolean = false
   ): TokenBudgetStatus {
     // 1. Se IA estiver explicitamente desativada na config e sem override de flag

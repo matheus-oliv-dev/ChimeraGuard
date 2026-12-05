@@ -28,3 +28,6 @@ Thumbs.db
 *.sarif
 
 
+.claude/settings.local.json
+.claude/agent-memory-local/
+.claude/session-handoff.md

@@ -1,3 +1,12 @@
+import {
+  BUILTIN_THREAT_DB,
+  evaluateDeclarativeAdvisories,
+  isCycleEol,
+  loadThreatIntelDb,
+  lookupKev,
+  type ThreatIntelDatabase,
+} from "./threat-intel-db.ts";
+
 export interface CveFinding {
   cveId: string;
   component: string;
@@ -8,6 +17,8 @@ export interface CveFinding {
   description: string;
   patchedVersion: string;
   remediation: string;
+  inCisaKev?: boolean;
+  kevDateAdded?: string;
 }
 
 export interface ExposureFinding {
@@ -69,18 +80,23 @@ export function compareSemver(v1: string, v2: string): number {
 /**
  * Avalia uma versão do PHP contra a base de CVEs críticas (2024-2026) e status EOL
  */
-export function evaluatePhpVersionVulnerabilities(version: string): {
+export function evaluatePhpVersionVulnerabilities(
+  version: string,
+  options?: { threatDb?: ThreatIntelDatabase; now?: Date }
+): {
   isEol: boolean;
   cves: CveFinding[];
 } {
+  const db = options?.threatDb ?? BUILTIN_THREAT_DB;
   const cves: CveFinding[] = [];
   const parts = version.replace(/[^0-9.]/g, "").split(".").map((n) => parseInt(n, 10) || 0);
   const major = parts[0] ?? 0;
   const minor = parts[1] ?? 0;
   const branch = `${major}.${minor}`;
 
-  // PHP <= 8.1 é EOL em 2026 (PHP 8.0 EOL em Nov 2023, PHP 8.1 EOL em Dez 2025)
-  const isEol = major < 8 || (major === 8 && minor <= 1);
+  // Consulta tabela EOL dinâmica (endoflife.date) com fallback determinístico
+  const dynamicEol = isCycleEol("php", version, db, options?.now);
+  const isEol = dynamicEol !== null ? dynamicEol : major < 8 || (major === 8 && minor <= 1);
 
   const checkRange = (minBranch: string, patchedVersion: string): boolean => {
     if (major < 8 || (major === 8 && minor === 0)) return true;
@@ -215,6 +231,24 @@ export function evaluatePhpVersionVulnerabilities(version: string): {
     });
   }
 
+  // Mescla advisories declarativos da base viva e enriquece com CISA KEV
+  const dynamicAdvisories = evaluateDeclarativeAdvisories("php", version, db);
+  const existingIds = new Set(cves.map((c) => c.cveId));
+  for (const adv of dynamicAdvisories) {
+    if (!existingIds.has(adv.cveId)) {
+      cves.push(adv);
+      existingIds.add(adv.cveId);
+    }
+  }
+
+  for (const cve of cves) {
+    const kev = lookupKev(cve.cveId, db);
+    if (kev) {
+      cve.inCisaKev = true;
+      cve.kevDateAdded = kev.dateAdded;
+    }
+  }
+
   return { isEol, cves };
 }
 
@@ -223,8 +257,10 @@ export function evaluatePhpVersionVulnerabilities(version: string): {
  */
 export function evaluateServerBannerVulnerabilities(
   serverHeader: string,
-  poweredByHeader: string
+  poweredByHeader: string,
+  options?: { threatDb?: ThreatIntelDatabase }
 ): CveFinding[] {
+  const db = options?.threatDb ?? BUILTIN_THREAT_DB;
   const findings: CveFinding[] = [];
   const combined = `${serverHeader} ${poweredByHeader}`;
 
@@ -319,6 +355,29 @@ export function evaluateServerBannerVulnerabilities(
         patchedVersion: "IIS 10.0+ (Windows Server 2019/2022/2025)",
         remediation: "Migrar para Windows Server suportado e remover cabeçalhos Server e X-Powered-By no web.config.",
       });
+    }
+  }
+
+  const mergeDynamic = (productKey: "apache" | "nginx" | "openssl" | "iis", ver: string) => {
+    const existingIds = new Set(findings.map((f) => f.cveId));
+    for (const adv of evaluateDeclarativeAdvisories(productKey, ver, db)) {
+      if (!existingIds.has(adv.cveId)) {
+        findings.push(adv);
+        existingIds.add(adv.cveId);
+      }
+    }
+  };
+
+  if (apacheMatch) mergeDynamic("apache", apacheMatch[1]);
+  if (nginxMatch) mergeDynamic("nginx", nginxMatch[1]);
+  if (opensslMatch) mergeDynamic("openssl", opensslMatch[1]);
+  if (iisMatch) mergeDynamic("iis", iisMatch[1]);
+
+  for (const f of findings) {
+    const kev = lookupKev(f.cveId, db);
+    if (kev) {
+      f.inCisaKev = true;
+      f.kevDateAdded = kev.dateAdded;
     }
   }
 
@@ -499,6 +558,7 @@ export async function analyzePhpAndWebVulnerabilities(
   let poweredByBanner = "Hidden / Not Disclosed";
   let securityTxtPresent = false;
 
+  const { db: threatDb } = loadThreatIntelDb();
   const cveFindings: CveFinding[] = [];
   const exposureFindings: ExposureFinding[] = [];
 
@@ -546,7 +606,7 @@ export async function analyzePhpAndWebVulnerabilities(
         remediation: "Definir 'expose_php = Off' no arquivo php.ini para ocultar o cabeçalho X-Powered-By.",
       });
 
-      const phpEval = evaluatePhpVersionVulnerabilities(phpVersion);
+      const phpEval = evaluatePhpVersionVulnerabilities(phpVersion, { threatDb });
       phpIsEol = phpEval.isEol;
       cveFindings.push(...phpEval.cves);
 
@@ -599,7 +659,7 @@ export async function analyzePhpAndWebVulnerabilities(
     }
 
     // Evaluate Web Server & OpenSSL Banner CVEs
-    const serverCves = evaluateServerBannerVulnerabilities(serverHdr, poweredByHdr);
+    const serverCves = evaluateServerBannerVulnerabilities(serverHdr, poweredByHdr, { threatDb });
     cveFindings.push(...serverCves);
 
     // Check Debug / Framework Headers Disclosure
@@ -774,6 +834,7 @@ export async function analyzePhpAndWebVulnerabilities(
     else if (cve.severity === "HIGH") riskScore += 25;
     else if (cve.severity === "MEDIUM") riskScore += 15;
     else riskScore += 5;
+    if (cve.inCisaKev) riskScore += 15;
   }
 
   for (const exp of exposureFindings) {
@@ -794,7 +855,11 @@ export async function analyzePhpAndWebVulnerabilities(
   else securityGrade = "F";
 
   let overallStatus: PhpAndVulnAuditReport["overallStatus"] = "SECURE";
-  if (riskScore >= 60 || cveFindings.some((c) => c.severity === "CRITICAL") || exposureFindings.some((e) => e.severity === "CRITICAL")) {
+  if (
+    riskScore >= 60 ||
+    cveFindings.some((c) => c.severity === "CRITICAL" || c.inCisaKev) ||
+    exposureFindings.some((e) => e.severity === "CRITICAL")
+  ) {
     overallStatus = "CRITICAL";
   } else if (riskScore >= 30 || cveFindings.length > 0) {
     overallStatus = "VULNERABLE";

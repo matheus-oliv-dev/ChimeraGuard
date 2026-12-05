@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import type { AuditLogEntry } from "@/types";
+import type { AuditLogEntry } from "../../types/index.ts";
 
 const auditTrail: AuditLogEntry[] = [];
 

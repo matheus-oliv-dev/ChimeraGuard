@@ -1,7 +1,9 @@
 import { AGENT_PERSONAS } from "../prompts/index";
 import type { AgentContext, AgentResponse, SecurityFinding } from "../types";
-import { runSastAudit } from "../../../scripts/security_squad/sast_sentinel.mjs";
-import { runDbGuardianAudit } from "../../../scripts/security_squad/db_guardian.mjs";
+import { scanDirectoryForSecrets } from "../../lib/security/local-secret-scanner.ts";
+import { auditDatabaseSecurity } from "../../lib/security/internal-agents-analyzer.ts";
+import { validateTargetScope } from "../../lib/security/scope-guard.ts";
+import { loadObsidianConfig } from "../../lib/config/obsidian-config.ts";
 
 export class SecuritySquadOrchestrator {
   private context: AgentContext;
@@ -20,22 +22,23 @@ export class SecuritySquadOrchestrator {
    */
   public async runCodeSentinel(): Promise<AgentResponse> {
     const startTime = Date.now();
-    const sastResult = runSastAudit(this.context.workspacePath);
-    const dbResult = runDbGuardianAudit(this.context.workspacePath);
+    const workspace = this.context.workspacePath || ".";
+    const sastResult = scanDirectoryForSecrets(workspace);
+    const dbResult = auditDatabaseSecurity(workspace);
 
     const findings: SecurityFinding[] = [];
 
-    // Processa achados do SAST
-    sastResult.findings.forEach((f: any, idx: number) => {
+    // Processa achados do SAST / Secrets
+    sastResult.findings.forEach((f, idx) => {
       findings.push({
         id: `SAST-${idx + 1}`,
         agent: "CODE_SENTINEL_SAST",
-        title: f.rule,
-        severity: "HIGH",
-        cvssScore: 7.5,
+        title: f.description,
+        severity: f.severity,
+        cvssScore: f.severity === "CRITICAL" ? 9.0 : 7.5,
         cwe: "CWE-798 / CWE-79",
         owaspCategory: "A02:2021 - Cryptographic Failures",
-        location: `${f.file}:${f.line}`,
+        location: `${f.filePath}:${f.lineNumber}`,
         description: `Detectado padrão inseguro no código-fonte: ${f.snippet}`,
         remediation: "Remova chaves codificadas de forma estática e use variáveis de ambiente seguras.",
         timestamp: new Date().toISOString(),
@@ -43,18 +46,18 @@ export class SecuritySquadOrchestrator {
     });
 
     // Processa achados do DB Guardian
-    dbResult.findings.forEach((f: any, idx: number) => {
+    dbResult.findings.forEach((f, idx) => {
       findings.push({
         id: `DB-${idx + 1}`,
         agent: "CODE_SENTINEL_SAST",
-        title: f.rule,
-        severity: "CRITICAL",
-        cvssScore: 8.9,
-        cwe: "CWE-862 - Missing Authorization",
+        title: f.title,
+        severity: f.severity,
+        cvssScore: f.severity === "CRITICAL" ? 8.9 : 7.0,
+        cwe: f.cwe,
         owaspCategory: "A01:2021 - Broken Access Control",
-        location: f.file,
-        description: `Tabela SQL sem isolamento de políticas RLS: ${f.targets.join(", ")}`,
-        remediation: "Adicione ALTER TABLE ... ENABLE ROW LEVEL SECURITY em todas as tabelas públicas.",
+        location: `${f.filePath}:${f.lineNumber}`,
+        description: f.evidence,
+        remediation: f.remediation,
         timestamp: new Date().toISOString(),
       });
     });
@@ -65,7 +68,7 @@ export class SecuritySquadOrchestrator {
       agent: "CODE_SENTINEL_SAST",
       status: findings.length === 0 ? "SUCCESS" : "FAILED",
       findings,
-      summary: `Escaneados ${sastResult.filesScanned} arquivos de código e ${dbResult.migrationsScanned} migrações SQL. ${findings.length} vulnerabilidades encontradas.`,
+      summary: `Escaneados ${sastResult.totalFilesScanned} arquivos de código e ${dbResult.sqlFilesScanned} migrações SQL. ${findings.length} vulnerabilidades encontradas.`,
       durationMs: Date.now() - startTime,
     };
   }
@@ -83,6 +86,17 @@ export class SecuritySquadOrchestrator {
         status: "SUCCESS",
         findings: [],
         summary: "Nenhuma URL externa informada para auditoria de borda.",
+        durationMs: Date.now() - startTime,
+      };
+    }
+
+    const scope = validateTargetScope(targetUrl, loadObsidianConfig());
+    if (!scope.allowed) {
+      return {
+        agent: "EDGE_GUARDIAN",
+        status: "FAILED",
+        findings: [],
+        summary: `Auditoria bloqueada pelo Scope Guard: ${scope.reason}`,
         durationMs: Date.now() - startTime,
       };
     }

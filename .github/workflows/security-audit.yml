@@ -6,10 +6,17 @@ on:
   pull_request:
     branches: [main, master, develop]
 
+permissions:
+  contents: read
+
 jobs:
   security-quality-gate:
-    name: Esquadrão DevSecOps Quality Gate
-    runs-on: ubuntu-latest
+    name: Quality Gate (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
 
     steps:
       - name: 📥 Checkout do Repositório
@@ -20,10 +27,25 @@ jobs:
         with:
           node-version: 22
 
-      - name: 📦 Instalar Dependências
-        run: npm install
+      - name: 📦 Instalar Dependências (Lockfile Estrito)
+        run: npm ci
 
-      - name: 🧪 Executar Suítes de Segurança DAST (Vitest)
+      - name: 🔨 Build CLI, SDK & Tipos
+        run: npm run build
+
+      - name: 🩺 Diagnóstico Multi-Plataforma (Doctor)
+        run: node bin/cli.mjs doctor
+
+      - name: 🔒 Quarentena Pré-Execução (ChimeraGuard Trust)
+        run: node bin/cli.mjs trust .
+
+      - name: 🛡️ Auditoria Unificada (ChimeraGuard Squad)
+        run: node bin/cli.mjs squad . --offline --no-dev
+
+      - name: 📜 Verificar Integridade dos Logs OCSF
+        run: node bin/cli.mjs logs --verify
+
+      - name: 🧪 Executar Suítes de Segurança (Vitest)
         run: npm test
 
       - name: 🕵️ Executar Auditoria Multi-Agente & Quality Gate

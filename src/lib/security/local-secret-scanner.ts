@@ -265,7 +265,7 @@ export const SECRET_PATTERNS: SecretPattern[] = [
     id: "npm-auth-token",
     category: "API_KEY",
     description: "NPM Auth Token",
-    regex: /\/\/registry\.npmjs\.org\/:_authToken=([^\s'"]+)/,
+    regex: /\/\/registry\.npmjs\.org\/:_authToken=(?!\$\{)([^\s'"]+)/,
     severity: "CRITICAL",
   },
   {
@@ -425,11 +425,14 @@ const IGNORED_DIRS = new Set([
   ".next",
   "dist",
   "build",
+  "bin",
   "coverage",
   ".turbo",
   ".cache",
   ".vercel",
+  ".chimeraguard",
   ".obsidiansec",
+  ".obsidiansec_test_cache",
 ]);
 
 const IGNORED_EXTENSIONS = new Set([
@@ -482,7 +485,7 @@ export function scanDirectoryForSecrets(
 
     for (const entry of entries) {
       const fullPath = path.join(currentDir, entry.name);
-      const relPath = path.relative(targetDir, fullPath);
+      const relPath = path.relative(targetDir, fullPath).replace(/\\/g, "/");
 
       if (entry.isDirectory()) {
         if (!IGNORED_DIRS.has(entry.name) && !entry.name.startsWith(".gemini")) {
@@ -494,8 +497,9 @@ export function scanDirectoryForSecrets(
 
         filesCount++;
 
-        // Checagem de nome de arquivo sensível
-        if (SENSITIVE_FILENAMES.includes(entry.name)) {
+        // Checagem de nome de arquivo sensível (case-insensitive cross-platform)
+        const lowerEntryName = entry.name.toLowerCase();
+        if (SENSITIVE_FILENAMES.some((sf) => sf.toLowerCase() === lowerEntryName)) {
           findings.push({
             ruleId: "sensitive-file-exposed",
             category: "SENSITIVE_FILE",
@@ -513,11 +517,21 @@ export function scanDirectoryForSecrets(
           if (stat.size > 1024 * 500) continue; // Ignora arquivos maiores que 500KB
 
           const content = fs.readFileSync(fullPath, "utf-8");
-          const lines = content.split("\n");
+          const lines = content.split(/\r?\n/);
 
+          const isMarkdown = ext === ".md";
           for (let i = 0; i < lines.length; i++) {
             const line = lines[i];
+            if (/^\s*(?:regex|pattern)\s*:\s*\//.test(line)) continue;
             for (const pattern of activePatterns) {
+              if (
+                isMarkdown &&
+                (pattern.id === "password-assignment" ||
+                  pattern.id === "jwt-hardcoded" ||
+                  pattern.id === "dangerous-eval")
+              ) {
+                continue;
+              }
               const match = line.match(pattern.regex);
               if (match) {
                 const rawMatch = match[1] || match[0];

@@ -6,6 +6,13 @@ import { analyzeCspPolicy } from "../lib/security/csp-analyzer.ts";
 import { GeminiProvider, BuiltinCognitiveSimulator, OpenAIProvider, OllamaLocalProvider } from "../agents/ai/llm-provider.ts";
 import { CYBERBRAIN_SYSTEM_PROMPT } from "../agents/ai/prompts.ts";
 import { KNOWLEDGE_BASE } from "../data/knowledge.ts";
+import { validateTargetScope } from "../lib/security/scope-guard.ts";
+import { loadObsidianConfig } from "../lib/config/obsidian-config.ts";
+import {
+  filterThreatFeed,
+  loadThreatFeed,
+  syncThreatFeed,
+} from "../lib/security/threat-feed-aggregator.ts";
 
 // Proteção global contra encerramento inesperado do processo por sockets remotos
 process.on("uncaughtException", (err) => {
@@ -22,7 +29,7 @@ if (fs.existsSync(".env")) {
       (process as any).loadEnvFile(".env");
     } else {
       const envContent = fs.readFileSync(".env", "utf-8");
-      for (const line of envContent.split("\n")) {
+      for (const line of envContent.split(/\r?\n/)) {
         const match = line.match(/^\s*([\w_]+)\s*=\s*(.*)?\s*$/);
         if (match && !match[1].startsWith("#")) {
           const key = match[1];
@@ -137,6 +144,54 @@ export function createWebServer() {
       }
 
       // ==========================================
+      // API: /api/feed (Feed de Vulnerabilidades Recentes & Validadas)
+      // ==========================================
+      if (pathname === "/api/feed" && req.method === "GET") {
+        const rateCheck = checkRateLimit(clientIp, 30, 60000);
+        res.setHeader("X-RateLimit-Limit", "30");
+        res.setHeader("X-RateLimit-Remaining", String(rateCheck.remaining));
+        if (!rateCheck.allowed) {
+          res.writeHead(429, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ error: "Limite de requisições excedido." }));
+          return;
+        }
+
+        let loaded = loadThreatFeed();
+        if (parsedUrl.searchParams.get("sync") === "1") {
+          const syncRes = await syncThreatFeed();
+          if (syncRes.success) loaded = loadThreatFeed();
+        }
+
+        const daysRaw = parsedUrl.searchParams.get("days");
+        const limitRaw = parsedUrl.searchParams.get("limit");
+        const minSevRaw = (parsedUrl.searchParams.get("minSeverity") || "").toUpperCase();
+        const items = filterThreatFeed(loaded.cache.items, {
+          sinceDays: daysRaw ? parseInt(daysRaw, 10) || undefined : undefined,
+          validatedOnly: parsedUrl.searchParams.get("validated") === "1",
+          exploitedOnly: parsedUrl.searchParams.get("exploited") === "1",
+          minSeverity:
+            minSevRaw === "CRITICAL" || minSevRaw === "HIGH" || minSevRaw === "MEDIUM" || minSevRaw === "LOW"
+              ? minSevRaw
+              : undefined,
+          ecosystem: parsedUrl.searchParams.get("ecosystem") || undefined,
+          query: parsedUrl.searchParams.get("query") || undefined,
+          limit: limitRaw ? parseInt(limitRaw, 10) || 25 : 25,
+        });
+
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            source: loaded.source,
+            updatedAt: loaded.cache.updatedAt,
+            sourcesHealth: loaded.cache.sourcesHealth,
+            total: items.length,
+            items,
+          })
+        );
+        return;
+      }
+
+      // ==========================================
       // API: /api/audit (Auditoria de Borda - Limite Rígido Anti-Bot)
       // ==========================================
       if (pathname === "/api/audit" && req.method === "POST") {
@@ -190,6 +245,14 @@ export function createWebServer() {
 
             if (!targetUrl.startsWith("http://") && !targetUrl.startsWith("https://")) {
               targetUrl = `https://${targetUrl}`;
+            }
+
+            // 0. Escopo autorizado (chimeraguard.config.json: allowlist, blocklist, strictMode)
+            const scope = validateTargetScope(targetUrl, loadObsidianConfig());
+            if (!scope.allowed) {
+              res.writeHead(403, { "Content-Type": "application/json" });
+              res.end(JSON.stringify({ error: scope.reason, errorCode: scope.errorCode }));
+              return;
             }
 
             // 1. Auditoria Universal de Protocolos e Cabeçalhos com Proteção de Socket

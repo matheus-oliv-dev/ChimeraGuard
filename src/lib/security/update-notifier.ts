@@ -6,6 +6,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import { detectPlatformInfo } from "./platform-runtime.ts";
 
 export interface VersionCacheData {
   lastChecked: number;
@@ -34,13 +35,22 @@ export function isNewerVersion(latest: string, current: string): boolean {
  * Formata um banner amigável e elegante para o terminal
  */
 export function formatUpdateNotification(currentVersion: string, latestVersion: string): string {
-  const ANSI = {
-    yellow: "\x1b[33m",
-    cyan: "\x1b[36m",
-    green: "\x1b[32m",
-    bold: "\x1b[1m",
-    reset: "\x1b[0m",
-  };
+  const useColor = detectPlatformInfo().supportsColor;
+  const ANSI = useColor
+    ? {
+        yellow: "\x1b[33m",
+        cyan: "\x1b[36m",
+        green: "\x1b[32m",
+        bold: "\x1b[1m",
+        reset: "\x1b[0m",
+      }
+    : {
+        yellow: "",
+        cyan: "",
+        green: "",
+        bold: "",
+        reset: "",
+      };
 
   return `${ANSI.yellow}┌──────────────────────────────────────────────────────────┐
 │                                                          │
@@ -83,7 +93,7 @@ export function triggerBackgroundUpdateCheck(
   currentVersion: string,
   cacheDir?: string
 ): void {
-  const dir = cacheDir || path.resolve(process.cwd(), ".obsidiansec");
+  const dir = cacheDir || path.resolve(process.cwd(), ".chimeraguard");
   const cacheFile = path.join(dir, "version-cache.json");
 
   try {

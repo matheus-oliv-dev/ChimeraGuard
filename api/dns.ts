@@ -44,6 +44,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return;
   }
 
+  // Política de escopo da versão hospedada (mesma blocklist de api/audit.ts e api/badge.ts)
+  if (["gov.br", "mil.br", "jus.br"].some((d) => cleanDomain === d || cleanDomain.endsWith(`.${d}`))) {
+    res.status(403).json({
+      error: `Alvo '${cleanDomain}' bloqueado pela política de escopo (domínios governamentais, militares e do judiciário).`,
+    });
+    return;
+  }
+
   try {
     const [domainTxt, dmarcTxt, mxRecords, dsRecords] = await Promise.all([
       queryDoh(cleanDomain, "TXT"),

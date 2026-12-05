@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import type { RateLimitOptions } from "@/types";
+import type { RateLimitOptions } from "../../types/index.ts";
 
 interface MemoryBucket {
   count: number;

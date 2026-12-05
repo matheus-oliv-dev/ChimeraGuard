@@ -1,0 +1,48 @@
+name: 🔄 ChimeraGuard Weekly Threat Intel Sync
+
+on:
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sync-threat-intel:
+    name: Sync CISA KEV & endoflife.date Database
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: 📥 Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: ⚙️ Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: 📦 Install Dependencies
+        run: npm ci
+
+      - name: 🔨 Build CLI Bundle
+        run: npm run build
+
+      - name: 🔄 Update Threat Intelligence DB & Vulnerability Feed
+        run: |
+          node bin/cli.mjs update-db --json > sync-result.json
+          node bin/cli.mjs feed --sync --json --limit=20 > feed-result.json
+          cat sync-result.json
+          echo "### 🛡️ ChimeraGuard Threat Intel Sync" >> "$GITHUB_STEP_SUMMARY"
+          echo '```json' >> "$GITHUB_STEP_SUMMARY"
+          cat sync-result.json >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: 📤 Upload threat-db.json & threat-feed.json Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: chimeraguard-threat-db
+          path: |
+            .chimeraguard/threat-db.json
+            .chimeraguard/threat-feed.json
+          retention-days: 30

@@ -95,13 +95,17 @@ export function generateHtmlSecurityReport(
 
   const attackNodes = report.attackChain.nodes
     .map(
-      (node) => `
-      <div style="background: #18181b; border-left: 3px solid ${node.type === "ENTRY_POINT" ? "#ef4444" : node.type === "IMPACT" ? "#dc2626" : "#f97316"}; padding: 10px 14px; border-radius: 0 8px 8px 0; margin-bottom: 8px;">
-        <div style="font-weight: 600; font-size: 12px; color: #fafafa;">${node.label}</div>
+      (node) => {
+        const nodeType = node.type || node.stage;
+        const nodeLabel = node.label || node.title;
+        return `
+      <div style="background: #18181b; border-left: 3px solid ${nodeType === "ENTRY_POINT" || nodeType === "RECON" ? "#ef4444" : nodeType === "IMPACT" ? "#dc2626" : "#f97316"}; padding: 10px 14px; border-radius: 0 8px 8px 0; margin-bottom: 8px;">
+        <div style="font-weight: 600; font-size: 12px; color: #fafafa;">${nodeLabel}</div>
         <div style="font-size: 11px; color: #a1a1aa;">${node.description}</div>
         ${node.mitreTechnique ? `<span style="display: inline-block; margin-top: 4px; background: #27272a; color: #38bdf8; font-size: 10px; font-family: monospace; padding: 2px 6px; border-radius: 4px;">MITRE ${node.mitreTechnique}</span>` : ""}
       </div>
-    `
+    `;
+      }
     )
     .join("");
 

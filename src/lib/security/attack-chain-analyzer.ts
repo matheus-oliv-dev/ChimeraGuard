@@ -7,7 +7,9 @@
 export interface AttackNode {
   id: string;
   stage: "RECON" | "INITIAL_ACCESS" | "EXECUTION" | "PERSISTENCE" | "PRIV_ESC" | "IMPACT";
+  type?: string;
   title: string;
+  label?: string;
   description: string;
   vector: string;
   mitreTechnique: string;

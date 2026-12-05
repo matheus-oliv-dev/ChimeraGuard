@@ -390,8 +390,8 @@ export async function detectWaf(targetUrl: string): Promise<WafDetectionReport> 
   }
 
   const isDetected = detectedWaf !== null;
-  const wafName = isDetected ? detectedWaf.name : "Nenhum WAF Detectado (Exposição Direta ao Servidor)";
-  const vendor = isDetected ? detectedWaf.vendor : "Servidor Web Convencional";
+  const wafName = detectedWaf ? detectedWaf.name : "Nenhum WAF Detectado (Exposição Direta ao Servidor)";
+  const vendor = detectedWaf ? detectedWaf.vendor : "Servidor Web Convencional";
 
   let recommendation = "WAF ativo e monitorando requisições de borda.";
   if (!isDetected) {

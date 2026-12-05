@@ -37,7 +37,12 @@ export function detectLocalTechStack(rootDir: string): TechStackInfo {
 
   function scan(dir: string) {
     if (!fs.existsSync(dir)) return;
-    const entries = fs.readdirSync(dir, { withFileTypes: true });
+    let entries: fs.Dirent[] = [];
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
 
     for (const entry of entries) {
       if (entry.isDirectory()) {
@@ -54,7 +59,7 @@ export function detectLocalTechStack(rootDir: string): TechStackInfo {
         ) {
           scan(path.join(dir, entry.name));
         }
-      } else {
+      } else if (entry.isFile()) {
         totalFiles += 1;
         const ext = path.extname(entry.name).toLowerCase();
         const lang = EXTENSION_MAP[ext];

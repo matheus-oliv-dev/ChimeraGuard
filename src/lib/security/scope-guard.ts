@@ -1,5 +1,19 @@
 import { type ObsidianConfig, DEFAULT_OBSIDIAN_CONFIG } from "../config/obsidian-config.ts";
 
+// --- Aviso de autorizacao (uso etico) ---------------------------------------
+// ChimeraGuard executa varredura ATIVA. Quando um alvo externo e permitido
+// apenas pelo modo permissivo (sem allowlist e sem strictMode), emitimos um
+// aviso unico por processo lembrando que o uso exige autorizacao do alvo.
+let authorizationWarned = false;
+function isLocalOrPrivateHost(host: string): boolean {
+  if (host === "localhost" || host === "127.0.0.1" || host === "::1" || host === "0.0.0.0") return true;
+  if (/^10\./.test(host)) return true;
+  if (/^192\.168\./.test(host)) return true;
+  if (/^172\.(1[6-9]|2[0-9]|3[0-1])\./.test(host)) return true;
+  if (host.endsWith(".local") || host.endsWith(".internal") || host.endsWith(".test")) return true;
+  return false;
+}
+
 export interface ScopeValidationResult {
   allowed: boolean;
   target: string;
@@ -124,7 +138,18 @@ export function validateTargetScope(
     };
   }
 
-  // Se não houver allowlist e strictMode estiver desativado, o alvo é permitido desde que não bloqueado
+  // Se não houver allowlist e strictMode estiver desativado, o alvo é permitido desde que não bloqueado.
+  // AVISO: varredura ativa exige autorização do responsável pelo alvo.
+  if (!authorizationWarned && !isLocalOrPrivateHost(host)) {
+    authorizationWarned = true;
+    try {
+      console.error(
+        "\x1b[33m[AVISO DE AUTORIZAÇÃO]\x1b[0m ChimeraGuard fará varredura ATIVA em \x1b[1m" + host + "\x1b[0m.\n" +
+        "  Execute apenas contra alvos que você possui ou tem autorização por escrito para testar.\n" +
+        "  Restrinja o perímetro em chimeraguard.config.json (scope.allowlist / strictMode). Veja SECURITY.md.\n"
+      );
+    } catch { /* ambiente sem stderr */ }
+  }
   return {
     allowed: true,
     target,

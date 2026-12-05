@@ -14,14 +14,21 @@ export interface ObsidianAIConfig {
   cacheTtlHours: number;
 }
 
+export interface ObsidianThreatIntelConfig {
+  autoRefreshHours: number;
+  feedUrl?: string;
+  failOnSeverity: "CRITICAL" | "HIGH" | "MEDIUM" | "LOW";
+}
+
 export interface ObsidianConfig {
   version: string;
   scope: ObsidianScopeConfig;
   ai: ObsidianAIConfig;
+  threatIntel?: ObsidianThreatIntelConfig;
 }
 
 export const DEFAULT_OBSIDIAN_CONFIG: ObsidianConfig = {
-  version: "1.5.0",
+  version: "1.6.0",
   scope: {
     allowlist: [],
     blocklist: ["*.gov.br", "*.mil.br", "*.jus.br"],
@@ -32,6 +39,10 @@ export const DEFAULT_OBSIDIAN_CONFIG: ObsidianConfig = {
     provider: "offline",
     maxRequestsPerHour: 10,
     cacheTtlHours: 72,
+  },
+  threatIntel: {
+    autoRefreshHours: 24,
+    failOnSeverity: "HIGH",
   },
 };
 
@@ -58,6 +69,10 @@ export function loadObsidianConfig(customPath?: string): ObsidianConfig {
         ai: {
           ...DEFAULT_OBSIDIAN_CONFIG.ai,
           ...(parsed.ai || {}),
+        },
+        threatIntel: {
+          ...DEFAULT_OBSIDIAN_CONFIG.threatIntel!,
+          ...(parsed.threatIntel || {}),
         },
       };
     }

@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import type { BrowserShieldConfig } from "@/types";
+import type { BrowserShieldConfig } from "../../types/index.ts";
 
 export interface CookieOptions {
   name: string;

@@ -1,5 +1,5 @@
-import { verifyAccessToken } from "@/lib/security/token";
-import type { AccessTokenClaims } from "@/types";
+import { verifyAccessToken } from "../security/token.ts";
+import type { AccessTokenClaims } from "../../types/index.ts";
 
 export type RequireAdminResult =
   | { admin: AccessTokenClaims }

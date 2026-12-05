@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { spawnSync } from "node:child_process";
+import path from "node:path";
 import { consolidateSecurityAudit } from "./security_squad/lead_orchestrator.mjs";
 
 console.log("\n╔══════════════════════════════════════════════════════════════════════╗");
@@ -7,11 +8,11 @@ console.log("║    🛡️  CHIMERAGUARD DEVSECOPS SQUAD 2026 · AUDITORIA MULT
 console.log("╚══════════════════════════════════════════════════════════════════════╝\n");
 
 console.log("👉 [1/5] Executando Suítes de Penetração, Caos & IA (Vitest)...");
-const npxCmd = process.platform === "win32" ? "npx.cmd" : "npx";
+const vitestEntry = path.resolve(process.cwd(), "node_modules", "vitest", "vitest.mjs");
 const vitestProcess = spawnSync(
-  npxCmd,
-  ["vitest", "run"],
-  { stdio: "inherit", shell: process.platform === "win32" },
+  process.execPath,
+  [vitestEntry, "run"],
+  { stdio: "inherit", shell: false },
 );
 
 const dastPassed = vitestProcess.status === 0;

@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import type { CaptchaChallenge, CaptchaVerifyResult } from "@/types";
+import type { CaptchaChallenge, CaptchaVerifyResult } from "../../types/index.ts";
 
 const CAPTCHA_TTL_MS = 120 * 1000; // 2 minutos
 

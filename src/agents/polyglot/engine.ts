@@ -44,9 +44,20 @@ const EXT_TO_LANG: Record<string, TargetLanguage> = {
 /**
  * Escaneia uma pasta em busca de arquivos de código
  */
-function collectCodeFiles(dir: string, fileList: Array<{ fullPath: string; lang: TargetLanguage }> = []) {
+const TEST_DIR_NAMES = new Set(["tests", "__tests__", "test", "spec"]);
+
+function collectCodeFiles(
+  dir: string,
+  excludeTests: boolean = false,
+  fileList: Array<{ fullPath: string; lang: TargetLanguage }> = []
+) {
   if (!fs.existsSync(dir)) return fileList;
-  const entries = fs.readdirSync(dir, { withFileTypes: true });
+  let entries: fs.Dirent[] = [];
+  try {
+    entries = fs.readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return fileList;
+  }
 
   for (const entry of entries) {
     const fullPath = path.join(dir, entry.name);
@@ -60,11 +71,15 @@ function collectCodeFiles(dir: string, fileList: Array<{ fullPath: string; lang:
         entry.name !== "bin" &&
         entry.name !== "obj" &&
         entry.name !== ".venv" &&
-        entry.name !== "venv"
+        entry.name !== "venv" &&
+        !(excludeTests && TEST_DIR_NAMES.has(entry.name.toLowerCase()))
       ) {
-        collectCodeFiles(fullPath, fileList);
+        collectCodeFiles(fullPath, excludeTests, fileList);
       }
-    } else {
+    } else if (entry.isFile()) {
+      if (excludeTests && /\.(?:test|spec)\.[a-z0-9]+$/i.test(entry.name)) {
+        continue;
+      }
       const ext = path.extname(entry.name).toLowerCase();
       const lang = EXT_TO_LANG[ext];
       if (lang) {
@@ -79,14 +94,24 @@ function collectCodeFiles(dir: string, fileList: Array<{ fullPath: string; lang:
 /**
  * Motor de Auditoria SAST Poliglota (Python, PHP, Java, C#, Go, JavaScript, TypeScript, SQL).
  */
-export function runPolyglotAudit(targetDir = "."): PolyglotAuditReport {
+export function runPolyglotAudit(
+  targetDir = ".",
+  options?: { excludeTests?: boolean }
+): PolyglotAuditReport {
   const techStack = detectLocalTechStack(targetDir);
-  const files = collectCodeFiles(targetDir);
+  const files = collectCodeFiles(targetDir, options?.excludeTests ?? false);
   const findings: PolyglotFinding[] = [];
 
   for (const { fullPath, lang } of files) {
-    const content = fs.readFileSync(fullPath, "utf-8");
-    const lines = content.split("\n");
+    let content = "";
+    try {
+      const stat = fs.statSync(fullPath);
+      if (stat.size > 1024 * 1024) continue;
+      content = fs.readFileSync(fullPath, "utf-8");
+    } catch {
+      continue;
+    }
+    const lines = content.split(/\r?\n/);
 
     // Seleciona as regras pertinentes à linguagem do arquivo
     const relevantRules = POLYGLOT_SECURITY_RULES.filter(
@@ -101,7 +126,8 @@ export function runPolyglotAudit(targetDir = "."): PolyglotAuditReport {
           trimmed.startsWith("//") ||
           trimmed.startsWith("#") ||
           trimmed.startsWith("/*") ||
-          trimmed.startsWith("*")
+          trimmed.startsWith("*") ||
+          /^(?:regex|pattern)\s*:\s*\//.test(trimmed)
         ) {
           return;
         }
@@ -114,7 +140,7 @@ export function runPolyglotAudit(targetDir = "."): PolyglotAuditReport {
             severity: rule.severity,
             cwe: rule.cwe,
             owasp: rule.owasp,
-            file: path.relative(targetDir, fullPath),
+            file: path.relative(targetDir, fullPath).replace(/\\/g, "/"),
             line: index + 1,
             snippet: line.trim().slice(0, 100),
             description: rule.description,

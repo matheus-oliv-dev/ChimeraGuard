@@ -3,6 +3,23 @@
   "version": "1.6.0",
   "description": "ChimeraGuard - Multi-Vector DevSecOps Platform & Defense Arsenal (formerly ObsidianSec)",
   "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./shield": {
+      "types": "./dist/shield.d.ts",
+      "import": "./dist/shield.js"
+    },
+    "./agents": {
+      "types": "./dist/agents.d.ts",
+      "import": "./dist/agents.js"
+    },
+    "./package.json": "./package.json"
+  },
   "bin": {
     "chimeraguard": "bin/cli.mjs",
     "chimera": "bin/cli.mjs",
@@ -10,15 +27,20 @@
   },
   "files": [
     "bin",
-    "src",
-    "README.md"
+    "dist",
+    "README.md",
+    "LICENSE",
+    "SECURITY.md"
   ],
   "repository": {
     "type": "git",
     "url": "git+https://github.com/matheus-oliv-dev/ChimeraGuard.git"
   },
   "scripts": {
-    "build": "esbuild src/cli-source.ts --bundle --platform=node --target=node18 --format=esm --outfile=bin/cli.mjs",
+    "build:cli": "esbuild src/cli-source.ts --bundle --platform=node --target=node18 --format=esm --outfile=bin/cli.mjs && node scripts/finalize-cli-bin.mjs",
+    "build:sdk": "esbuild src/index.ts src/shield.ts src/agents.ts --bundle --platform=node --target=node18 --format=esm --packages=external --outdir=dist",
+    "build:types": "tsc -p tsconfig.build.json",
+    "build": "npm run build:cli && npm run build:sdk && npm run build:types",
     "prepublishOnly": "npm run build && npm test",
     "test": "vitest run",
     "test:watch": "vitest",
@@ -26,7 +48,7 @@
     "security:audit": "node scripts/run-security-audit.mjs",
     "security:sast": "node scripts/security_squad/sast_sentinel.mjs",
     "security:db": "node scripts/security_squad/db_guardian.mjs",
-    "squad:audit": "node --loader ts-node/esm scripts/squad_audit.mjs || node scripts/run-security-audit.mjs",
+    "squad:audit": "node scripts/run-security-audit.mjs",
     "ai:audit": "node scripts/ai_squad_runner.mjs",
     "dashboard": "node scripts/start_dashboard.mjs",
     "start": "node scripts/start_dashboard.mjs"
@@ -45,13 +67,24 @@
     "browser-shield",
     "zero-trust"
   ],
-  "author": "ChimeraGuard Team",
+  "author": "Matheus de Oliveira (https://www.matheusdev.com.br)",
   "license": "MIT",
+  "engines": {
+    "node": ">=18.0.0"
+  },
   "dependencies": {
-    "@supabase/supabase-js": "^2.49.1",
     "zod": "^3.24.2"
   },
+  "peerDependencies": {
+    "@supabase/supabase-js": "^2.0.0"
+  },
+  "peerDependenciesMeta": {
+    "@supabase/supabase-js": {
+      "optional": true
+    }
+  },
   "devDependencies": {
+    "@supabase/supabase-js": "^2.49.1",
     "@types/node": "^22.13.5",
     "@vercel/node": "^5.1.8",
     "esbuild": "^0.28.2",

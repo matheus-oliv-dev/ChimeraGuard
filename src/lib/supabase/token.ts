@@ -1,1 +1,1 @@
-export { verifyAccessToken, signAccessToken } from "@/lib/security/token";
+export { verifyAccessToken, signAccessToken } from "../security/token.ts";

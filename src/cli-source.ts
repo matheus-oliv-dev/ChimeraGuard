@@ -23,22 +23,68 @@ import {
   triggerBackgroundUpdateCheck,
   analyzeOriginLeak,
   analyzePhpAndWebVulnerabilities,
+  syncThreatIntelDb,
+  auditProjectDependencies,
+  convertDependencyReportToSarif,
+  auditProjectInfra,
+  auditDatabaseSecurity,
+  runUnifiedSquadAudit,
+  convertInfraReportToSarif,
+  convertSquadReportToSarif,
+  generateCycloneDxSbom,
+  detectInstalledExternalTools,
+  runExternalAdapters,
+  convertAdaptersReportToSarif,
+  auditRepoTrust,
+  convertRepoTrustReportToSarif,
+  startMcpStdioServer,
+  loadThreatFeed,
+  syncThreatFeed,
+  filterThreatFeed,
+  appendOcsfAuditEvent,
+  readOcsfAuditEvents,
+  verifyAuditLogChain,
+  resolveAuditLogPath,
+  generateMcpLockfile,
+  verifyMcpLockfile,
+  detectPlatformInfo,
+  getMcpClientConfigPaths,
+  resolveExecutable,
+  type DependencyAuditReport,
+  type SquadAgentId,
+  type ExternalToolName,
+  type FeedSourceId,
+  type SourceTrustTier,
 } from "./lib/security/index.ts";
+import { runPolyglotAudit } from "./agents/polyglot/engine.ts";
 
 const CLI_VERSION = "1.6.0";
 const args = process.argv.slice(2);
 const command = args[0] || "help";
 
-const ANSI = {
-  reset: "\x1b[0m",
-  bold: "\x1b[1m",
-  green: "\x1b[32m",
-  yellow: "\x1b[33m",
-  red: "\x1b[31m",
-  cyan: "\x1b[36m",
-  gray: "\x1b[90m",
-  magenta: "\x1b[35m",
-};
+const USE_COLOR = detectPlatformInfo().supportsColor;
+
+const ANSI = USE_COLOR
+  ? {
+      reset: "\x1b[0m",
+      bold: "\x1b[1m",
+      green: "\x1b[32m",
+      yellow: "\x1b[33m",
+      red: "\x1b[31m",
+      cyan: "\x1b[36m",
+      gray: "\x1b[90m",
+      magenta: "\x1b[35m",
+    }
+  : {
+      reset: "",
+      bold: "",
+      green: "",
+      yellow: "",
+      red: "",
+      cyan: "",
+      gray: "",
+      magenta: "",
+    };
 
 function printBanner() {
   const isLegacyInvoked = (process.argv[1] || "").toLowerCase().includes("obsidiansec");
@@ -791,7 +837,8 @@ async function runPhpAndVulns() {
     console.log(`${ANSI.red}${ANSI.bold}🚨 VULNERABILIDADES CVE IDENTIFICADAS (${report.cveFindings.length}):${ANSI.reset}`);
     for (const cve of report.cveFindings) {
       const sevColor = cve.severity === "CRITICAL" ? ANSI.red : ANSI.yellow;
-      console.log(`  • ${sevColor}${ANSI.bold}[${cve.severity} // CVSS ${cve.cvssScore}] ${cve.cveId}${ANSI.reset} (${cve.component} ${cve.detectedVersion})`);
+      const kevBadge = cve.inCisaKev ? ` ${ANSI.red}[🚨 CISA KEV - EXPLORADA ATIVAMENTE]${ANSI.reset}` : "";
+      console.log(`  • ${sevColor}${ANSI.bold}[${cve.severity} // CVSS ${cve.cvssScore}] ${cve.cveId}${ANSI.reset}${kevBadge} (${cve.component} ${cve.detectedVersion})`);
       console.log(`    Título:   ${cve.title}`);
       console.log(`    Detalhe:  ${cve.description}`);
       console.log(`    Correção: ${ANSI.cyan}Atualizar para ${cve.patchedVersion}${ANSI.reset} — ${cve.remediation}\n`);
@@ -814,6 +861,1151 @@ async function runPhpAndVulns() {
   console.log(`${ANSI.cyan}${report.remediationConfig.phpIni}${ANSI.reset}\n`);
   console.log(`======================================================================\n`);
   process.exit(report.overallStatus === "CRITICAL" ? 1 : 0);
+}
+
+function shouldFailDepsGate(
+  report: DependencyAuditReport,
+  failOn: "CRITICAL" | "HIGH" | "MEDIUM" | "LOW"
+): boolean {
+  if (report.summary.maliciousCount > 0 || report.summary.kevCount > 0) return true;
+  const rank: Record<"CRITICAL" | "HIGH" | "MEDIUM" | "LOW", number> = {
+    CRITICAL: 4,
+    HIGH: 3,
+    MEDIUM: 2,
+    LOW: 1,
+  };
+  const threshold = rank[failOn];
+  const vulnFail = report.vulnerabilities.some((v) => rank[v.severity] >= threshold);
+  const scFail = report.supplyChainFindings.some((f) => rank[f.severity] >= threshold);
+  return vulnFail || scFail;
+}
+
+async function runUpdateDb() {
+  const isJson = args.includes("--json");
+  const feedArg = args.find((a) => a.startsWith("--feed-url="));
+  const config = loadObsidianConfig();
+  const customFeedUrl = feedArg ? feedArg.split("=").slice(1).join("=") : config.threatIntel?.feedUrl;
+
+  if (!isJson) {
+    printBanner();
+    console.log(`🔄 Sincronizando Base Viva de Ameaças (CISA KEV + endoflife.date)...\n`);
+  }
+
+  const result = await syncThreatIntelDb({ customFeedUrl });
+
+  if (isJson) {
+    console.log(JSON.stringify(result, null, 2));
+    process.exit(result.success ? 0 : 1);
+  }
+
+  if (result.success) {
+    console.log(`${ANSI.green}✅ Base de Inteligência atualizada com sucesso!${ANSI.reset}`);
+  } else {
+    console.log(`${ANSI.red}❌ Falha ao sincronizar a base de ameaças remotamente.${ANSI.reset}`);
+  }
+  console.log(`• Arquivo Local:     ${ANSI.cyan}${result.dbPath}${ANSI.reset}`);
+  console.log(`• CISA KEV:          ${ANSI.bold}${result.kevCount}${ANSI.reset} vulnerabilidades ativamente exploradas`);
+  console.log(`• Produtos EOL:      ${result.eolProductsSynced.length > 0 ? result.eolProductsSynced.join(", ") : "Nenhum atualizado"}`);
+  console.log(`• Advisories Extras: ${result.advisoriesCount}`);
+  console.log(`• Integridade SHA:   ${ANSI.gray}${result.sha256.slice(0, 16)}...${ANSI.reset}`);
+  console.log(`• Duração:           ${result.durationMs}ms`);
+  if (result.warnings.length > 0) {
+    console.log(`\n${ANSI.yellow}⚠️  Avisos:${ANSI.reset}`);
+    result.warnings.forEach((w) => console.log(`  - ${w}`));
+  }
+  console.log("");
+  process.exit(result.success ? 0 : 1);
+}
+
+async function runDeps() {
+  const positional = args.find(
+    (a) =>
+      !a.startsWith("-") &&
+      a !== "deps" &&
+      a !== "sca" &&
+      a !== "supply-chain" &&
+      a !== "npm-audit"
+  );
+  const dirInput = positional || process.cwd();
+  const offline = args.includes("--offline");
+  const includeDev = !args.includes("--no-dev");
+  const vexArg = args.find((a) => a.startsWith("--vex="));
+  const vexPath = vexArg ? vexArg.split("=").slice(1).join("=") : undefined;
+  const isJson = args.includes("--json") || args.some((a) => a.startsWith("--format=json"));
+  const isSarif = args.includes("--sarif") || args.some((a) => a.startsWith("--format=sarif"));
+  const outputArg = args.find((a) => a.startsWith("--output=") || a.startsWith("-o="));
+  const outputPath = outputArg ? outputArg.split("=").slice(1).join("=") : null;
+
+  const failArg = args.find((a) => a.startsWith("--fail-on="));
+  const rawFailOn = (failArg ? failArg.split("=")[1] : "HIGH").toUpperCase();
+  const failOn: "CRITICAL" | "HIGH" | "MEDIUM" | "LOW" =
+    rawFailOn === "CRITICAL" || rawFailOn === "HIGH" || rawFailOn === "MEDIUM" || rawFailOn === "LOW"
+      ? rawFailOn
+      : "HIGH";
+
+  if (!isJson && !isSarif) {
+    printBanner();
+    console.log(
+      `📦 Auditando dependências & Supply Chain em ${ANSI.bold}${dirInput}${ANSI.reset}${offline ? " (Modo Offline)" : ""}...\n`
+    );
+  }
+
+  const report = await auditProjectDependencies(dirInput, { offline, includeDev, vexPath });
+  const gateFailed = shouldFailDepsGate(report, failOn);
+  try {
+    appendOcsfAuditEvent(
+      {
+        activity_id: 1,
+        activity_name: "Scan",
+        class_uid: 6007,
+        class_name: "Scan Activity",
+        severity_id: report.summary.critical > 0 ? 5 : report.summary.high > 0 ? 4 : report.summary.medium > 0 ? 3 : 1,
+        status_id: gateFailed ? 2 : 1,
+        message: `CLI deps scan em ${dirInput}: Grade ${report.securityGrade} (${report.summary.totalIssues} achados, ${report.summary.suppressedCount ?? 0} suprimidos via VEX)`,
+        actor: { app_name: "chimeraguard-cli", process: { name: "node", pid: process.pid } },
+        resources: [{ name: dirInput, type: "Directory" }],
+        metadata: { command: "deps", grade: report.securityGrade, riskScore: report.riskScore },
+      },
+      { productVersion: CLI_VERSION }
+    );
+  } catch {
+    // Non-fatal audit log failure
+  }
+
+  const sbomArg = args.find((a) => a === "--sbom" || a.startsWith("--sbom="));
+  if (sbomArg) {
+    const sbomPath = sbomArg.includes("=") ? sbomArg.split("=").slice(1).join("=") : "bom.cdx.json";
+    const bom = generateCycloneDxSbom(dirInput, {
+      includeDev,
+      toolVersion: CLI_VERSION,
+      auditReport: report,
+    });
+    fs.writeFileSync(path.resolve(process.cwd(), sbomPath), JSON.stringify(bom, null, 2), "utf-8");
+    if (!isJson && !isSarif) {
+      console.log(`${ANSI.green}📄 SBOM CycloneDX v1.5 salvo em:${ANSI.reset} ${sbomPath}\n`);
+    }
+  }
+
+  if (isSarif) {
+    const sarifDoc = convertDependencyReportToSarif(report, CLI_VERSION);
+    const serialized = JSON.stringify(sarifDoc, null, 2);
+    if (outputPath) {
+      fs.writeFileSync(path.resolve(process.cwd(), outputPath), serialized, "utf-8");
+      console.log(`${ANSI.green}✅ Relatório SARIF v2.1.0 gerado em:${ANSI.reset} ${outputPath}`);
+    } else {
+      console.log(serialized);
+    }
+    process.exit(gateFailed ? 1 : 0);
+  }
+
+  if (isJson) {
+    const serialized = JSON.stringify(report, null, 2);
+    if (outputPath) {
+      fs.writeFileSync(path.resolve(process.cwd(), outputPath), serialized, "utf-8");
+      console.log(`${ANSI.green}✅ Relatório JSON salvo em:${ANSI.reset} ${outputPath}`);
+    } else {
+      console.log(serialized);
+    }
+    process.exit(gateFailed ? 1 : 0);
+  }
+
+  if (outputPath) {
+    fs.writeFileSync(path.resolve(process.cwd(), outputPath), JSON.stringify(report, null, 2), "utf-8");
+    console.log(`${ANSI.green}📁 Cópia do relatório salva em:${ANSI.reset} ${outputPath}\n`);
+  }
+
+  const statusColor =
+    report.overallStatus === "SECURE"
+      ? ANSI.green
+      : report.overallStatus === "WARNING"
+        ? ANSI.yellow
+        : ANSI.red;
+
+  console.log(`======================================================================`);
+  console.log(`${ANSI.bold}📦 AUDITORIA DE DEPENDÊNCIAS & SUPPLY CHAIN (OSV.DEV + CISA KEV)${ANSI.reset}`);
+  console.log(`======================================================================`);
+  console.log(`• Ecossistemas:        ${report.ecosystemsDetected.join(", ") || "Nenhum detectado"}`);
+  console.log(`• Lockfiles:           ${report.lockfilesAnalyzed.join(", ") || "Nenhum (fallback manifest)"}`);
+  console.log(`• Pacotes Analisados:  ${report.totalPackagesScanned} (${report.directDependenciesCount} diretos)`);
+  console.log(`• Base de Ameaças:     ${report.threatDbInfo.source} (KEV: ${report.threatDbInfo.kevCount}${report.threatDbInfo.isStale ? " — desatualizada" : ""})`);
+  console.log(`• Nota de Segurança:   ${statusColor}${ANSI.bold}GRADE ${report.securityGrade} (Risco: ${report.riskScore}/100 - ${report.overallStatus})${ANSI.reset}`);
+  console.log(`• Duração:             ${report.durationMs}ms`);
+  console.log(`======================================================================\n`);
+
+  if (report.threatDbInfo.source === "BUILTIN" || report.threatDbInfo.isStale) {
+    console.log(
+      `${ANSI.yellow}💡 Dica: Execute '${ANSI.cyan}npx chimeraguard update-db${ANSI.yellow}' para baixar o catálogo CISA KEV e tabelas EOL mais recentes.${ANSI.reset}\n`
+    );
+  }
+
+  if (report.vulnerabilities.length > 0) {
+    console.log(`${ANSI.red}${ANSI.bold}🚨 VULNERABILIDADES EM DEPENDÊNCIAS (${report.vulnerabilities.length}):${ANSI.reset}`);
+    for (const v of report.vulnerabilities) {
+      const sevColor = v.severity === "CRITICAL" ? ANSI.red : v.severity === "HIGH" ? ANSI.yellow : ANSI.cyan;
+      const malBadge = v.isMalicious ? ` ${ANSI.red}[☠️ MALICIOUS]${ANSI.reset}` : "";
+      const kevBadge = v.inCisaKev ? ` ${ANSI.red}[🚨 CISA KEV]${ANSI.reset}` : "";
+      console.log(`  • ${sevColor}${ANSI.bold}[${v.severity}] ${v.id}${ANSI.reset}${malBadge}${kevBadge} — ${v.packageName}@${v.installedVersion} (${v.ecosystem})`);
+      console.log(`    Resumo:   ${v.summary}`);
+      console.log(`    Correção: ${v.fixedVersion ? `${ANSI.green}Atualizar para >= ${v.fixedVersion}${ANSI.reset}` : "Sem patch oficial listado; avalie substituição ou mitigação"}\n`);
+    }
+  } else {
+    console.log(`${ANSI.green}✅ Nenhuma vulnerabilidade conhecida encontrada nas dependências analisadas.${ANSI.reset}\n`);
+  }
+
+  if (report.supplyChainFindings.length > 0) {
+    console.log(`${ANSI.yellow}${ANSI.bold}🛡️  ALERTAS DE SUPPLY CHAIN LOCAL (${report.supplyChainFindings.length}):${ANSI.reset}`);
+    for (const f of report.supplyChainFindings) {
+      const sevColor = f.severity === "CRITICAL" || f.severity === "HIGH" ? ANSI.red : ANSI.yellow;
+      console.log(`  • ${sevColor}[${f.severity}] ${f.title}${ANSI.reset} (${f.filePath})`);
+      console.log(`    Evidência:  ${f.evidence}`);
+      console.log(`    Remediação: ${f.remediation}\n`);
+    }
+  }
+
+  if (report.warnings.length > 0) {
+    console.log(`${ANSI.gray}ℹ️  Avisos: ${report.warnings.join(" | ")}${ANSI.reset}\n`);
+  }
+
+  if (gateFailed) {
+    console.log(`${ANSI.red}❌ [Quality Gate BLOCKED]: Achados acima do limite (--fail-on=${failOn}).${ANSI.reset}\n`);
+    process.exit(1);
+  } else {
+    console.log(`${ANSI.green}✅ [Quality Gate APPROVED]: Nenhum achado crítico/alto acima do limite (${failOn}).${ANSI.reset}\n`);
+    process.exit(0);
+  }
+}
+
+function parseFailOnThreshold(): "CRITICAL" | "HIGH" | "MEDIUM" | "LOW" {
+  const failArg = args.find((a) => a.startsWith("--fail-on="));
+  const raw = (failArg ? failArg.split("=")[1] : "HIGH").toUpperCase();
+  if (raw === "CRITICAL" || raw === "HIGH" || raw === "MEDIUM" || raw === "LOW") {
+    return raw;
+  }
+  return "HIGH";
+}
+
+function meetsSeverityThreshold(
+  severity: "CRITICAL" | "HIGH" | "MEDIUM" | "LOW" | "INFO",
+  threshold: "CRITICAL" | "HIGH" | "MEDIUM" | "LOW"
+): boolean {
+  const rank: Record<"CRITICAL" | "HIGH" | "MEDIUM" | "LOW" | "INFO", number> = {
+    CRITICAL: 4,
+    HIGH: 3,
+    MEDIUM: 2,
+    LOW: 1,
+    INFO: 0,
+  };
+  return rank[severity] >= rank[threshold];
+}
+
+async function runInfra() {
+  const positional = args.find(
+    (a) => !a.startsWith("-") && a !== "infra" && a !== "iac" && a !== "docker" && a !== "ci"
+  );
+  const dirInput = positional || process.cwd();
+  const isJson = args.includes("--json") || args.some((a) => a.startsWith("--format=json"));
+  const isSarif = args.includes("--sarif") || args.some((a) => a.startsWith("--format=sarif"));
+  const outputArg = args.find((a) => a.startsWith("--output=") || a.startsWith("-o="));
+  const outputPath = outputArg ? outputArg.split("=").slice(1).join("=") : null;
+  const failOn = parseFailOnThreshold();
+
+  if (!isJson && !isSarif) {
+    printBanner();
+    console.log(`🐳 Auditando Infraestrutura, Containers & CI/CD (IaC) em ${ANSI.bold}${dirInput}${ANSI.reset}...\n`);
+  }
+
+  const report = auditProjectInfra(dirInput);
+  const gateFailed = report.findings.some((f) => meetsSeverityThreshold(f.severity, failOn));
+
+  if (isSarif) {
+    const serialized = JSON.stringify(convertInfraReportToSarif(report, CLI_VERSION), null, 2);
+    if (outputPath) {
+      fs.writeFileSync(path.resolve(process.cwd(), outputPath), serialized, "utf-8");
+      console.log(`${ANSI.green}✅ Relatório SARIF v2.1.0 gerado em:${ANSI.reset} ${outputPath}`);
+    } else {
+      console.log(serialized);
+    }
+    process.exit(gateFailed ? 1 : 0);
+  }
+
+  if (isJson) {
+    const serialized = JSON.stringify(report, null, 2);
+    if (outputPath) {
+      fs.writeFileSync(path.resolve(process.cwd(), outputPath), serialized, "utf-8");
+      console.log(`${ANSI.green}✅ Relatório JSON salvo em:${ANSI.reset} ${outputPath}`);
+    } else {
+      console.log(serialized);
+    }
+    process.exit(gateFailed ? 1 : 0);
+  }
+
+  const statusColor =
+    report.overallStatus === "SECURE" ? ANSI.green : report.overallStatus === "WARNING" ? ANSI.yellow : ANSI.red;
+
+  console.log(`======================================================================`);
+  console.log(`${ANSI.bold}🐳 AUDITORIA DE INFRAESTRUTURA, CONTAINERS & CI/CD (IaC)${ANSI.reset}`);
+  console.log(`======================================================================`);
+  console.log(`• Arquivos IaC Escaneados: ${report.filesScanned}`);
+  console.log(`• Categorias Detectadas:   ${report.categoriesDetected.join(", ") || "Nenhuma"}`);
+  console.log(`• Nota de Segurança:       ${statusColor}${ANSI.bold}GRADE ${report.securityGrade} (Risco: ${report.riskScore}/100 - ${report.overallStatus})${ANSI.reset}`);
+  console.log(`• Duração:                 ${report.durationMs}ms`);
+  console.log(`======================================================================\n`);
+
+  if (report.findings.length > 0) {
+    for (const f of report.findings) {
+      const sevColor = f.severity === "CRITICAL" || f.severity === "HIGH" ? ANSI.red : ANSI.yellow;
+      console.log(`  • ${sevColor}[${f.severity}] ${f.id}${ANSI.reset} — ${f.title}`);
+      console.log(`    Arquivo:    ${ANSI.cyan}${f.filePath}:${f.lineNumber}${ANSI.reset} (${f.cwe})`);
+      console.log(`    Evidência:  ${ANSI.gray}${f.evidence}${ANSI.reset}`);
+      console.log(`    Remediação: ${f.remediation}\n`);
+    }
+  } else {
+    console.log(`${ANSI.green}✅ Nenhuma falha de configuração IaC/Container/CI detectada!${ANSI.reset}\n`);
+  }
+
+  process.exit(gateFailed ? 1 : 0);
+}
+
+async function runCodePolyglot() {
+  const positional = args.find((a) => !a.startsWith("-") && a !== "code" && a !== "polyglot");
+  const dirInput = positional || process.cwd();
+  const isJson = args.includes("--json") || args.some((a) => a.startsWith("--format=json"));
+  const includeTests = args.includes("--include-tests");
+  const failOn = parseFailOnThreshold();
+
+  if (!isJson) {
+    printBanner();
+    console.log(`🧬 Auditando Código-Fonte Poliglota (SAST) em ${ANSI.bold}${dirInput}${ANSI.reset}...\n`);
+  }
+
+  const report = runPolyglotAudit(dirInput, { excludeTests: !includeTests });
+  const gateFailed = report.findings.some((f) => meetsSeverityThreshold(f.severity, failOn));
+
+  if (isJson) {
+    console.log(JSON.stringify(report, null, 2));
+    process.exit(gateFailed ? 1 : 0);
+  }
+
+  console.log(`======================================================================`);
+  console.log(`${ANSI.bold}🧬 AUDITORIA SAST POLIGLOTA${ANSI.reset}`);
+  console.log(`======================================================================`);
+  console.log(`• Linguagens:          ${report.techStack.languages.join(", ") || "Nenhuma"}`);
+  console.log(`• Frameworks:          ${report.techStack.frameworks.join(", ") || "Nenhum"}`);
+  console.log(`• Arquivos Analisados: ${report.filesScanned}`);
+  console.log(`• Achados:             ${report.findings.length}`);
+  console.log(`======================================================================\n`);
+
+  for (const f of report.findings) {
+    const sevColor = f.severity === "CRITICAL" || f.severity === "HIGH" ? ANSI.red : ANSI.yellow;
+    console.log(`  • ${sevColor}[${f.severity}] ${f.ruleId}${ANSI.reset} — ${f.ruleName}`);
+    console.log(`    Arquivo:    ${ANSI.cyan}${f.file}:${f.line}${ANSI.reset} (${f.cwe})`);
+    console.log(`    Remediação: ${f.remediation}\n`);
+  }
+
+  if (report.findings.length === 0) {
+    console.log(`${ANSI.green}✅ Nenhuma vulnerabilidade SAST poliglota detectada!${ANSI.reset}\n`);
+  }
+
+  process.exit(gateFailed ? 1 : 0);
+}
+
+async function runDbAudit() {
+  const positional = args.find((a) => !a.startsWith("-") && a !== "db" && a !== "sql" && a !== "rls");
+  const dirInput = positional || process.cwd();
+  const isJson = args.includes("--json") || args.some((a) => a.startsWith("--format=json"));
+  const includeTests = args.includes("--include-tests");
+  const failOn = parseFailOnThreshold();
+
+  if (!isJson) {
+    printBanner();
+    console.log(`🗄️  Auditando Banco de Dados, Migrações SQL & RLS em ${ANSI.bold}${dirInput}${ANSI.reset}...\n`);
+  }
+
+  const report = auditDatabaseSecurity(dirInput, { excludeTests: !includeTests });
+  const gateFailed = report.findings.some((f) => meetsSeverityThreshold(f.severity, failOn));
+
+  if (isJson) {
+    console.log(JSON.stringify(report, null, 2));
+    process.exit(gateFailed ? 1 : 0);
+  }
+
+  console.log(`======================================================================`);
+  console.log(`${ANSI.bold}🗄️  AUDITORIA DE BANCO DE DADOS & ROW LEVEL SECURITY (RLS)${ANSI.reset}`);
+  console.log(`======================================================================`);
+  console.log(`• Arquivos SQL:  ${report.sqlFilesScanned}`);
+  console.log(`• Arquivos ORM:  ${report.ormFilesScanned}`);
+  console.log(`• Status:        ${report.status === "PASSED" ? ANSI.green + "PASSED" : ANSI.red + "FAILED"}${ANSI.reset}`);
+  console.log(`• Duração:       ${report.durationMs}ms`);
+  console.log(`======================================================================\n`);
+
+  for (const f of report.findings) {
+    const sevColor = f.severity === "CRITICAL" || f.severity === "HIGH" ? ANSI.red : ANSI.yellow;
+    console.log(`  • ${sevColor}[${f.severity}] ${f.id}${ANSI.reset} — ${f.title}`);
+    console.log(`    Arquivo:    ${ANSI.cyan}${f.filePath}:${f.lineNumber}${ANSI.reset} (${f.cwe})`);
+    console.log(`    Remediação: ${f.remediation}\n`);
+  }
+
+  if (report.findings.length === 0) {
+    console.log(`${ANSI.green}✅ Nenhuma falha de RLS ou SQL inseguro detectada!${ANSI.reset}\n`);
+  }
+
+  process.exit(gateFailed ? 1 : 0);
+}
+
+async function runSquad() {
+  const positional = args.find(
+    (a) =>
+      !a.startsWith("-") &&
+      a !== "squad" &&
+      a !== "full" &&
+      a !== "full-audit" &&
+      a !== "all"
+  );
+  const dirInput = positional || process.cwd();
+  const urlArg = args.find((a) => a.startsWith("--url="));
+  const targetUrl = urlArg ? urlArg.split("=").slice(1).join("=") : undefined;
+  const agentsArg = args.find((a) => a.startsWith("--agents="));
+  const selectedAgents = agentsArg
+    ? (agentsArg
+        .split("=")[1]
+        .split(",")
+        .map((s) => s.trim().toLowerCase())
+        .filter(Boolean) as SquadAgentId[])
+    : undefined;
+  const offline = args.includes("--offline");
+  const includeDev = !args.includes("--no-dev");
+  const includeTests = args.includes("--include-tests");
+  const changedOnly = args.includes("--changed-only");
+  const baseArg = args.find((a) => a.startsWith("--base="));
+  const baseRef = baseArg ? baseArg.split("=").slice(1).join("=") : undefined;
+  const vexArg = args.find((a) => a.startsWith("--vex="));
+  const vexPath = vexArg ? vexArg.split("=").slice(1).join("=") : undefined;
+  const withAdapters = args.includes("--with-adapters");
+  const adapterToolsArg = args.find((a) => a.startsWith("--adapter-tools="));
+  const adapterTools = adapterToolsArg
+    ? (adapterToolsArg
+        .split("=")[1]
+        .split(",")
+        .map((s) => s.trim().toLowerCase())
+        .filter(Boolean) as ExternalToolName[])
+    : undefined;
+  const isJson = args.includes("--json") || args.some((a) => a.startsWith("--format=json"));
+  const isSarif = args.includes("--sarif") || args.some((a) => a.startsWith("--format=sarif"));
+  const outputArg = args.find((a) => a.startsWith("--output=") || a.startsWith("-o="));
+  const outputPath = outputArg ? outputArg.split("=").slice(1).join("=") : null;
+  const failOn = parseFailOnThreshold();
+
+  const config = loadObsidianConfig();
+  if (targetUrl) {
+    const scope = validateTargetScope(targetUrl, config);
+    if (!scope.allowed) {
+      if (isJson) {
+        console.log(JSON.stringify({ error: scope.reason, errorCode: scope.errorCode }, null, 2));
+      } else {
+        printBanner();
+        console.error(`${ANSI.red}🚫 [SCOPE GUARD]: Auditoria bloqueada!${ANSI.reset}`);
+        console.error(`${ANSI.yellow}Motivo: ${scope.reason}${ANSI.reset}\n`);
+      }
+      process.exit(1);
+    }
+  }
+
+  if (!isJson && !isSarif) {
+    printBanner();
+    console.log(
+      `🛡️  Executando Esquadrão Multi-Agente Unificado em ${ANSI.bold}${dirInput}${ANSI.reset}${targetUrl ? ` + ${ANSI.cyan}${targetUrl}${ANSI.reset}` : ""}...\n`
+    );
+  }
+
+  const report = await runUnifiedSquadAudit({
+    targetDir: dirInput,
+    targetUrl,
+    agents: selectedAgents,
+    offline,
+    includeDev,
+    includeTests,
+    config,
+    withAdapters,
+    adapterTools,
+    changedOnly,
+    baseRef,
+    vexPath,
+  });
+
+  const gateFailed =
+    report.correlatedRisks.length > 0 ||
+    report.findings.some((f) => meetsSeverityThreshold(f.severity, failOn));
+
+  try {
+    appendOcsfAuditEvent(
+      {
+        activity_id: 1,
+        activity_name: "Scan",
+        class_uid: 6007,
+        class_name: "Scan Activity",
+        severity_id:
+          report.summary.critical > 0
+            ? 5
+            : report.summary.high > 0
+              ? 4
+              : report.summary.medium > 0
+                ? 3
+                : 1,
+        status_id: gateFailed ? 2 : 1,
+        message: `CLI squad scan em ${dirInput}: Grade ${report.securityGrade} (${report.summary.totalFindings} achados)`,
+        actor: { app_name: "chimeraguard-cli", process: { name: "node", pid: process.pid } },
+        resources: [{ name: dirInput, type: "Directory" }],
+        metadata: {
+          command: "squad",
+          grade: report.securityGrade,
+          riskScore: report.riskScore,
+          changedOnly,
+        },
+      },
+      { productVersion: CLI_VERSION }
+    );
+  } catch {
+    // Non-fatal audit log failure
+  }
+
+  if (isSarif) {
+    const serialized = JSON.stringify(convertSquadReportToSarif(report, CLI_VERSION), null, 2);
+    if (outputPath) {
+      fs.writeFileSync(path.resolve(process.cwd(), outputPath), serialized, "utf-8");
+      console.log(`${ANSI.green}✅ Relatório SARIF v2.1.0 gerado em:${ANSI.reset} ${outputPath}`);
+    } else {
+      console.log(serialized);
+    }
+    process.exit(gateFailed ? 1 : 0);
+  }
+
+  if (isJson) {
+    const serialized = JSON.stringify(report, null, 2);
+    if (outputPath) {
+      fs.writeFileSync(path.resolve(process.cwd(), outputPath), serialized, "utf-8");
+      console.log(`${ANSI.green}✅ Relatório JSON salvo em:${ANSI.reset} ${outputPath}`);
+    } else {
+      console.log(serialized);
+    }
+    process.exit(gateFailed ? 1 : 0);
+  }
+
+  if (outputPath) {
+    fs.writeFileSync(path.resolve(process.cwd(), outputPath), JSON.stringify(report, null, 2), "utf-8");
+  }
+
+  const statusColor =
+    report.overallStatus === "SECURE" ? ANSI.green : report.overallStatus === "WARNING" ? ANSI.yellow : ANSI.red;
+
+  console.log(`======================================================================`);
+  console.log(`${ANSI.bold}🛡️  CHIMERAGUARD SQUAD // AUDITORIA MULTI-AGENTE UNIFICADA${ANSI.reset}`);
+  console.log(`======================================================================`);
+  console.log(`• Stack Local:    ${report.techStack.languages.join(", ") || "N/A"}`);
+  if (report.incremental?.enabled) {
+    console.log(
+      `• Incremental:    ${report.incremental.changedFilesCount} arquivo(s) alterado(s) (${report.incremental.filteredOutCount} achado(s) fora do diff ocultados)`
+    );
+  }
+  console.log(`• Nota Global:    ${statusColor}${ANSI.bold}GRADE ${report.securityGrade} (Risco: ${report.riskScore}/100 - ${report.overallStatus})${ANSI.reset}`);
+  console.log(`• Achados:        ${report.summary.critical} CRITICAL | ${report.summary.high} HIGH | ${report.summary.medium} MEDIUM | ${report.summary.low} LOW`);
+  console.log(`• Duração Total:  ${report.durationMs}ms`);
+  console.log(`======================================================================\n`);
+
+  console.log(`🤖 RESUMO DOS AGENTES:`);
+  for (const agent of report.agents) {
+    const badge =
+      agent.status === "PASSED"
+        ? `${ANSI.green}[PASSED]${ANSI.reset}`
+        : agent.status === "WARNING"
+          ? `${ANSI.yellow}[WARN]${ANSI.reset}`
+          : agent.status === "SKIPPED"
+            ? `${ANSI.gray}[SKIP]${ANSI.reset}`
+            : `${ANSI.red}[${agent.status}]${ANSI.reset}`;
+    console.log(`  ${badge} ${ANSI.bold}${agent.name}${ANSI.reset} — ${agent.findingsCount} achado(s) (${agent.durationMs}ms) | ${agent.summary}`);
+  }
+
+  if (report.externalAdapters && report.externalAdapters.length > 0) {
+    console.log(`\n🔌 ADAPTADORES EXTERNOS HÍBRIDOS:`);
+    for (const ad of report.externalAdapters) {
+      const badge =
+        ad.status === "PASSED"
+          ? `${ANSI.green}[PASSED]${ANSI.reset}`
+          : ad.status === "NOT_INSTALLED" || ad.status === "SKIPPED"
+            ? `${ANSI.gray}[${ad.status}]${ANSI.reset}`
+            : ad.status === "WARNING"
+              ? `${ANSI.yellow}[WARN]${ANSI.reset}`
+              : `${ANSI.red}[${ad.status}]${ANSI.reset}`;
+      console.log(`  ${badge} ${ANSI.bold}${ad.tool}${ANSI.reset}${ad.version ? ` v${ad.version}` : ""} — ${ad.summary}`);
+    }
+  }
+
+  if (report.correlatedRisks.length > 0) {
+    console.log(`\n${ANSI.red}${ANSI.bold}🕸️  CADEIAS DE ATAQUE CORRELACIONADAS (${report.correlatedRisks.length}):${ANSI.reset}`);
+    for (const chain of report.correlatedRisks) {
+      console.log(`  • ${ANSI.red}[${chain.severity}] ${chain.title}${ANSI.reset}`);
+      console.log(`    Agentes: ${chain.involvedAgents.join(" + ")}`);
+      console.log(`    Impacto: ${chain.explanation}`);
+      console.log(`    Ação:    ${chain.remediation}\n`);
+    }
+  }
+
+  const actionable = report.findings.filter((f) => f.severity !== "INFO");
+  if (actionable.length > 0) {
+    console.log(`\n⚠️  PRINCIPAIS ACHADOS (${actionable.length}):`);
+    for (const f of actionable.slice(0, 25)) {
+      const sevColor = f.severity === "CRITICAL" || f.severity === "HIGH" ? ANSI.red : ANSI.yellow;
+      const loc = f.lineNumber ? `${f.fileOrTarget}:${f.lineNumber}` : f.fileOrTarget;
+      console.log(`  • ${sevColor}[${f.severity}] [${f.agent.toUpperCase()}]${ANSI.reset} ${f.title}`);
+      console.log(`    Local: ${ANSI.cyan}${loc}${ANSI.reset} | Correção: ${f.remediation}`);
+    }
+    if (actionable.length > 25) {
+      console.log(`\n  ${ANSI.gray}... e mais ${actionable.length - 25} achado(s). Use --json ou --sarif para ver todos.${ANSI.reset}`);
+    }
+  } else {
+    console.log(`\n${ANSI.green}✅ Nenhum achado acionável detectado em nenhuma camada!${ANSI.reset}`);
+  }
+
+  console.log("");
+  if (gateFailed) {
+    console.log(`${ANSI.red}❌ [Squad Quality Gate BLOCKED]: Achados acima do limite (--fail-on=${failOn}).${ANSI.reset}\n`);
+    process.exit(1);
+  } else {
+    console.log(`${ANSI.green}✅ [Squad Quality Gate APPROVED]: Sistema aprovado dentro do limite (--fail-on=${failOn}).${ANSI.reset}\n`);
+    process.exit(0);
+  }
+}
+
+async function runSbom() {
+  const positional = args.find(
+    (a) => !a.startsWith("-") && a !== "sbom" && a !== "cyclonedx"
+  );
+  const dirInput = positional || process.cwd();
+  const includeDev = !args.includes("--no-dev");
+  const withVulns = args.includes("--with-vulns");
+  const offline = args.includes("--offline");
+  const outputArg = args.find((a) => a.startsWith("--output=") || a.startsWith("-o="));
+  const outputPath = outputArg ? outputArg.split("=").slice(1).join("=") : null;
+
+  let auditReport: DependencyAuditReport | undefined;
+  if (withVulns) {
+    auditReport = await auditProjectDependencies(dirInput, { offline, includeDev });
+  }
+
+  const bom = generateCycloneDxSbom(dirInput, {
+    includeDev,
+    toolVersion: CLI_VERSION,
+    auditReport,
+  });
+  const serialized = JSON.stringify(bom, null, 2);
+
+  if (outputPath) {
+    fs.writeFileSync(path.resolve(process.cwd(), outputPath), serialized, "utf-8");
+    printBanner();
+    console.log(`${ANSI.green}✅ SBOM CycloneDX v1.5 gerado com sucesso!${ANSI.reset}`);
+    console.log(`• Arquivo:     ${ANSI.cyan}${outputPath}${ANSI.reset}`);
+    console.log(`• Componentes: ${bom.components.length}`);
+    console.log(`• Vulnerabilidades VEX: ${bom.vulnerabilities?.length || 0}\n`);
+  } else {
+    console.log(serialized);
+  }
+  process.exit(0);
+}
+
+async function runAdapters() {
+  const listOnly = args.includes("--list");
+  const positional = args.find(
+    (a) =>
+      !a.startsWith("-") &&
+      a !== "adapters" &&
+      a !== "tools" &&
+      a !== "external" &&
+      a !== "hybrid"
+  );
+  const dirInput = positional || process.cwd();
+  const toolsArg = args.find((a) => a.startsWith("--tools="));
+  const selectedTools = toolsArg
+    ? (toolsArg
+        .split("=")[1]
+        .split(",")
+        .map((s) => s.trim().toLowerCase())
+        .filter(Boolean) as ExternalToolName[])
+    : undefined;
+  const urlArg = args.find((a) => a.startsWith("--url="));
+  const targetUrl = urlArg ? urlArg.split("=").slice(1).join("=") : undefined;
+  const isJson = args.includes("--json") || args.some((a) => a.startsWith("--format=json"));
+  const isSarif = args.includes("--sarif") || args.some((a) => a.startsWith("--format=sarif"));
+  const outputArg = args.find((a) => a.startsWith("--output=") || a.startsWith("-o="));
+  const outputPath = outputArg ? outputArg.split("=").slice(1).join("=") : null;
+  const failOn = parseFailOnThreshold();
+  const config = loadObsidianConfig();
+
+  if (listOnly) {
+    const statuses = await detectInstalledExternalTools({ cwd: dirInput });
+    if (isJson) {
+      console.log(JSON.stringify(statuses, null, 2));
+      process.exit(0);
+    }
+    printBanner();
+    console.log(`🔌 ADAPTADORES EXTERNOS SUPORTADOS:\n`);
+    for (const s of statuses) {
+      const badge = s.available
+        ? `${ANSI.green}[INSTALADO v${s.version || "?"}]${ANSI.reset}`
+        : `${ANSI.gray}[NÃO INSTALADO]${ANSI.reset}`;
+      console.log(`  • ${ANSI.bold}${s.tool}${ANSI.reset} ${badge} — ${s.description}`);
+      if (!s.available) console.log(`    Instalar: ${ANSI.cyan}${s.installHint}${ANSI.reset}`);
+    }
+    console.log("");
+    process.exit(0);
+  }
+
+  if (targetUrl) {
+    const scope = validateTargetScope(targetUrl, config);
+    if (!scope.allowed) {
+      if (isJson) {
+        console.log(JSON.stringify({ error: scope.reason, errorCode: scope.errorCode }, null, 2));
+      } else {
+        printBanner();
+        console.error(`${ANSI.red}🚫 [SCOPE GUARD]: Auditoria bloqueada!${ANSI.reset}`);
+        console.error(`${ANSI.yellow}Motivo: ${scope.reason}${ANSI.reset}\n`);
+      }
+      process.exit(1);
+    }
+  }
+
+  if (!isJson && !isSarif) {
+    printBanner();
+    console.log(`🔌 Executando adaptadores externos híbridos em ${ANSI.bold}${dirInput}${ANSI.reset}...\n`);
+  }
+
+  const report = await runExternalAdapters({
+    targetDir: dirInput,
+    targetUrl,
+    tools: selectedTools,
+    config,
+  });
+
+  const gateFailed = report.findings.some((f) => meetsSeverityThreshold(f.severity, failOn));
+
+  if (isSarif) {
+    const serialized = JSON.stringify(convertAdaptersReportToSarif(report, CLI_VERSION), null, 2);
+    if (outputPath) {
+      fs.writeFileSync(path.resolve(process.cwd(), outputPath), serialized, "utf-8");
+      console.log(`${ANSI.green}✅ Relatório SARIF v2.1.0 salvo em:${ANSI.reset} ${outputPath}`);
+    } else {
+      console.log(serialized);
+    }
+    process.exit(gateFailed ? 1 : 0);
+  }
+
+  if (isJson) {
+    const serialized = JSON.stringify(report, null, 2);
+    if (outputPath) {
+      fs.writeFileSync(path.resolve(process.cwd(), outputPath), serialized, "utf-8");
+      console.log(`${ANSI.green}✅ Relatório JSON salvo em:${ANSI.reset} ${outputPath}`);
+    } else {
+      console.log(serialized);
+    }
+    process.exit(gateFailed ? 1 : 0);
+  }
+
+  for (const s of report.summaries) {
+    const badge =
+      s.status === "PASSED"
+        ? `${ANSI.green}[PASSED]${ANSI.reset}`
+        : s.status === "NOT_INSTALLED" || s.status === "SKIPPED"
+          ? `${ANSI.gray}[${s.status}]${ANSI.reset}`
+          : s.status === "WARNING"
+            ? `${ANSI.yellow}[WARN]${ANSI.reset}`
+            : `${ANSI.red}[${s.status}]${ANSI.reset}`;
+    console.log(`  ${badge} ${ANSI.bold}${s.tool}${ANSI.reset}${s.version ? ` v${s.version}` : ""} (${s.durationMs}ms) — ${s.summary}`);
+  }
+
+  if (report.findings.length > 0) {
+    console.log(`\n⚠️  ACHADOS NORMALIZADOS (${report.findings.length}):`);
+    for (const f of report.findings.slice(0, 25)) {
+      const sevColor = f.severity === "CRITICAL" || f.severity === "HIGH" ? ANSI.red : ANSI.yellow;
+      console.log(`  • ${sevColor}[${f.severity}] [${f.category}]${ANSI.reset} ${f.title} (${f.fileOrTarget})`);
+    }
+  } else {
+    console.log(`\n${ANSI.green}✅ Nenhum achado reportado pelos adaptadores disponíveis.${ANSI.reset}`);
+  }
+
+  console.log("");
+  process.exit(gateFailed ? 1 : 0);
+}
+
+async function runTrust() {
+  const positional = args.find(
+    (a) =>
+      !a.startsWith("-") &&
+      a !== "trust" &&
+      a !== "quarantine" &&
+      a !== "inspect-repo" &&
+      a !== "trust-check"
+  );
+  const dirInput = positional || process.cwd();
+  const includeTests = args.includes("--include-tests");
+  const isJson = args.includes("--json") || args.some((a) => a.startsWith("--format=json"));
+  const isSarif = args.includes("--sarif") || args.some((a) => a.startsWith("--format=sarif"));
+  const outputArg = args.find((a) => a.startsWith("--output=") || a.startsWith("-o="));
+  const outputPath = outputArg ? outputArg.split("=").slice(1).join("=") : null;
+  const failOn = parseFailOnThreshold();
+
+  if (!isJson && !isSarif) {
+    printBanner();
+    console.log(
+      `🔒 Executando Auditoria de Quarentena (IDE, IA, MCP, Unicode & Scripts) em ${ANSI.bold}${dirInput}${ANSI.reset}...\n`
+    );
+  }
+
+  const report = auditRepoTrust(dirInput, { excludeTests: !includeTests });
+  const gateFailed =
+    report.verdict === "DO_NOT_TRUST" ||
+    report.findings.some((f) => meetsSeverityThreshold(f.severity, failOn));
+
+  if (isSarif) {
+    const serialized = JSON.stringify(convertRepoTrustReportToSarif(report, CLI_VERSION), null, 2);
+    if (outputPath) {
+      fs.writeFileSync(path.resolve(process.cwd(), outputPath), serialized, "utf-8");
+      console.log(`${ANSI.green}✅ Relatório SARIF v2.1.0 gerado em:${ANSI.reset} ${outputPath}`);
+    } else {
+      console.log(serialized);
+    }
+    process.exit(gateFailed ? 1 : 0);
+  }
+
+  if (isJson) {
+    const serialized = JSON.stringify(report, null, 2);
+    if (outputPath) {
+      fs.writeFileSync(path.resolve(process.cwd(), outputPath), serialized, "utf-8");
+      console.log(`${ANSI.green}✅ Relatório JSON salvo em:${ANSI.reset} ${outputPath}`);
+    } else {
+      console.log(serialized);
+    }
+    process.exit(gateFailed ? 1 : 0);
+  }
+
+  const verdictBadge =
+    report.verdict === "SAFE_TO_OPEN"
+      ? `${ANSI.green}${ANSI.bold}✅ SAFE_TO_OPEN${ANSI.reset}`
+      : report.verdict === "REVIEW_REQUIRED"
+        ? `${ANSI.yellow}${ANSI.bold}⚠️  REVIEW_REQUIRED${ANSI.reset}`
+        : `${ANSI.red}${ANSI.bold}🚫 DO_NOT_TRUST${ANSI.reset}`;
+
+  console.log(`======================================================================`);
+  console.log(`${ANSI.bold}🔒 AUDITORIA DE QUARENTENA & CONFIANÇA DO REPOSITÓRIO${ANSI.reset}`);
+  console.log(`======================================================================`);
+  console.log(`• Arquivos Inspecionados: ${report.filesInspected}`);
+  console.log(`• Veredito:               ${verdictBadge}`);
+  console.log(`• Nota de Confiança:      GRADE ${report.securityGrade} (Risco: ${report.riskScore}/100)`);
+  console.log(`• Duração:                ${report.durationMs}ms`);
+  console.log(`======================================================================\n`);
+
+  if (report.findings.length > 0) {
+    for (const f of report.findings) {
+      const sevColor = f.severity === "CRITICAL" || f.severity === "HIGH" ? ANSI.red : ANSI.yellow;
+      console.log(`  • ${sevColor}[${f.severity}] [${f.category}] ${f.id}${ANSI.reset} — ${f.title}`);
+      console.log(`    Arquivo:    ${ANSI.cyan}${f.filePath}:${f.lineNumber}${ANSI.reset} (${f.cwe})`);
+      console.log(`    Evidência:  ${ANSI.gray}${f.evidence}${ANSI.reset}`);
+      console.log(`    Remediação: ${f.remediation}\n`);
+    }
+  } else {
+    console.log(`${ANSI.green}✅ Nenhuma armadilha de IDE, Prompt Injection, MCP suspeito, Unicode Trojan ou script malicioso detectado!${ANSI.reset}\n`);
+  }
+
+  process.exit(gateFailed ? 1 : 0);
+}
+
+async function runFeed() {
+  const forceSync = args.includes("--sync") || args.includes("--refresh");
+  const offline = args.includes("--offline");
+  const validatedOnly = args.includes("--validated");
+  const exploitedOnly = args.includes("--exploited") || args.includes("--kev");
+  const isJson = args.includes("--json") || args.some((a) => a.startsWith("--format=json"));
+  const outputArg = args.find((a) => a.startsWith("--output=") || a.startsWith("-o="));
+  const outputPath = outputArg ? outputArg.split("=").slice(1).join("=") : null;
+
+  const daysArg = args.find((a) => a.startsWith("--days="));
+  const sinceDays = daysArg ? parseInt(daysArg.split("=")[1], 10) || undefined : undefined;
+
+  const limitArg = args.find((a) => a.startsWith("--limit="));
+  const limit = limitArg ? parseInt(limitArg.split("=")[1], 10) || 15 : 15;
+
+  const minSevArg = args.find((a) => a.startsWith("--min-severity="));
+  const rawMinSev = (minSevArg ? minSevArg.split("=")[1] : "").toUpperCase();
+  const minSeverity =
+    rawMinSev === "CRITICAL" || rawMinSev === "HIGH" || rawMinSev === "MEDIUM" || rawMinSev === "LOW"
+      ? rawMinSev
+      : undefined;
+
+  const sourcesArg = args.find((a) => a.startsWith("--sources="));
+  const sources = sourcesArg
+    ? (sourcesArg.split("=")[1].split(",").map((s) => s.trim().toLowerCase()).filter(Boolean) as FeedSourceId[])
+    : undefined;
+
+  const tierArg = args.find((a) => a.startsWith("--tier="));
+  const rawTier = (tierArg ? tierArg.split("=")[1] : "").toUpperCase();
+  const trustTier: SourceTrustTier | undefined =
+    rawTier === "TIER1_OFFICIAL" || rawTier === "TIER2_VENDOR" || rawTier === "TIER3_COMMUNITY"
+      ? rawTier
+      : undefined;
+
+  const ecoArg = args.find((a) => a.startsWith("--ecosystem="));
+  const ecosystem = ecoArg ? ecoArg.split("=").slice(1).join("=") : undefined;
+
+  const queryArg = args.find((a) => a.startsWith("--query="));
+  const query = queryArg ? queryArg.split("=").slice(1).join("=") : undefined;
+
+  const sortArg = args.find((a) => a.startsWith("--sort="));
+  const rawSort = (sortArg ? sortArg.split("=")[1] : "newest").toLowerCase();
+  const sortBy: "newest" | "severity" | "exploited" =
+    rawSort === "severity" || rawSort === "exploited" ? rawSort : "newest";
+
+  if (!isJson) {
+    printBanner();
+    console.log(`📰 Consultando Feed de Vulnerabilidades & Advisories Recentes...\n`);
+  }
+
+  let loaded = loadThreatFeed();
+  let syncWarnings: string[] = [];
+
+  if ((forceSync || loaded.isStale) && !offline) {
+    const syncRes = await syncThreatFeed({ sources });
+    syncWarnings = syncRes.warnings;
+    if (syncRes.success) {
+      loaded = loadThreatFeed();
+    }
+  }
+
+  const items = filterThreatFeed(loaded.cache.items, {
+    sinceDays,
+    validatedOnly,
+    exploitedOnly,
+    minSeverity,
+    sources,
+    trustTier,
+    ecosystem,
+    query,
+    sortBy,
+    limit,
+  });
+
+  const payload = {
+    source: loaded.source,
+    updatedAt: loaded.cache.updatedAt,
+    feedPath: loaded.feedPath,
+    sourcesHealth: loaded.cache.sourcesHealth,
+    warnings: syncWarnings,
+    totalInCache: loaded.cache.items.length,
+    returnedCount: items.length,
+    items,
+  };
+
+  if (isJson) {
+    const serialized = JSON.stringify(payload, null, 2);
+    if (outputPath) {
+      fs.writeFileSync(path.resolve(process.cwd(), outputPath), serialized, "utf-8");
+      console.log(`${ANSI.green}✅ Feed JSON salvo em:${ANSI.reset} ${outputPath}`);
+    } else {
+      console.log(serialized);
+    }
+    process.exit(0);
+  }
+
+  const okSources = loaded.cache.sourcesHealth.filter((s) => s.ok).length;
+  console.log(`======================================================================`);
+  console.log(`${ANSI.bold}📰 FEED DE VULNERABILIDADES RECENTES & STATUS DE VALIDAÇÃO${ANSI.reset}`);
+  console.log(`======================================================================`);
+  console.log(`• Origem do Cache:     ${loaded.source} (atualizado em ${loaded.cache.updatedAt})`);
+  console.log(`• Saúde das Fontes:    ${okSources}/${loaded.cache.sourcesHealth.length} fontes ativas`);
+  console.log(`• Exibindo:            ${items.length} de ${loaded.cache.items.length} alertas`);
+  console.log(`======================================================================\n`);
+
+  if (loaded.cache.sourcesHealth.length > 0) {
+    console.log(`📡 FONTES MONITORADAS:`);
+    for (const sh of loaded.cache.sourcesHealth) {
+      const icon = sh.ok ? `${ANSI.green}[OK]${ANSI.reset}` : `${ANSI.yellow}[ERR]${ANSI.reset}`;
+      console.log(`  ${icon} ${sh.name} (${sh.trustTier}) — ${sh.itemsFetched} itens (${sh.validatedCount} validados)`);
+    }
+    console.log("");
+  }
+
+  if (items.length === 0) {
+    console.log(`${ANSI.yellow}Nenhum item corresponde aos filtros informados.${ANSI.reset}\n`);
+  } else {
+    for (const item of items) {
+      const sevColor =
+        item.severity === "CRITICAL" ? ANSI.red : item.severity === "HIGH" ? ANSI.yellow : ANSI.cyan;
+      const valBadge =
+        item.validationStatus === "EXPLOITED_IN_WILD"
+          ? `${ANSI.red}[🚨 EXPLORADA / KEV]${ANSI.reset}`
+          : item.validationStatus === "VALIDATED"
+            ? `${ANSI.green}[✅ VALIDADA]${ANSI.reset}`
+            : item.validationStatus === "REVIEWED"
+              ? `${ANSI.green}[🔎 REVISADA]${ANSI.reset}`
+              : `${ANSI.gray}[⏳ NÃO VALIDADA]${ANSI.reset}`;
+      const dateShort = item.publishedAt.slice(0, 10);
+      const ecoInfo = item.ecosystems.length > 0 ? ` | Eco: ${item.ecosystems.join(",")}` : "";
+      console.log(`  • ${sevColor}[${item.severity}]${ANSI.reset} ${ANSI.bold}${item.id}${ANSI.reset} ${valBadge} (${dateShort})`);
+      console.log(`    ${item.title}`);
+      console.log(`    Fonte: ${item.sourceName}${ecoInfo}`);
+      if (item.url) console.log(`    Link:  ${ANSI.cyan}${item.url}${ANSI.reset}`);
+      console.log("");
+    }
+  }
+
+  if (syncWarnings.length > 0) {
+    console.log(`${ANSI.gray}ℹ️  Avisos de sincronização: ${syncWarnings.join(" | ")}${ANSI.reset}\n`);
+  }
+  process.exit(0);
+}
+
+function runMcpLock() {
+  const positional = args.find(
+    (a) => !a.startsWith("-") && a !== "mcp-lock" && a !== "lock-mcp"
+  );
+  const dirInput = positional || process.cwd();
+  const isWrite = args.includes("--write") || args.includes("--generate");
+  const isVerify = args.includes("--verify") || !isWrite;
+  const isJson = args.includes("--json") || args.some((a) => a.startsWith("--format=json"));
+
+  if (isWrite) {
+    const { lockfilePath, lockfile } = generateMcpLockfile(dirInput, { write: true });
+    if (isJson) {
+      console.log(JSON.stringify({ action: "write", lockfilePath, lockfile }, null, 2));
+    } else {
+      printBanner();
+      console.log(`${ANSI.green}✅ Lockfile MCP gerado com sucesso!${ANSI.reset}`);
+      console.log(`• Arquivo:            ${ANSI.cyan}${lockfilePath}${ANSI.reset}`);
+      console.log(`• Servidores Fixados: ${lockfile.servers.length}\n`);
+    }
+    process.exit(0);
+  }
+
+  if (isVerify) {
+    const res = verifyMcpLockfile(dirInput);
+    if (isJson) {
+      console.log(JSON.stringify(res, null, 2));
+      process.exit(res.exists && res.valid ? 0 : 1);
+    }
+    printBanner();
+    console.log(`======================================================================`);
+    console.log(`${ANSI.bold}🔒 CHIMERAGUARD MCP LOCK // VERIFICAÇÃO ANTI-RUG-PULL${ANSI.reset}`);
+    console.log(`======================================================================`);
+    console.log(`• Lockfile:           ${ANSI.cyan}${res.lockfilePath}${ANSI.reset}`);
+    console.log(`• Fixados:            ${res.pinnedCount} | Descobertos: ${res.discoveredCount}`);
+    console.log(
+      `• Integridade:        ${
+        !res.exists
+          ? `${ANSI.yellow}AUSENTE (execute --write)${ANSI.reset}`
+          : res.valid
+            ? `${ANSI.green}ÍNTEGRO${ANSI.reset}`
+            : `${ANSI.red}DRIFT DETECTADO (${res.drifts.length})${ANSI.reset}`
+      }`
+    );
+    console.log(`======================================================================\n`);
+    for (const d of res.drifts) {
+      console.log(`  • ${ANSI.red}[${d.status}] ${d.serverName}${ANSI.reset} (${d.sourceFile})`);
+      console.log(`    ${d.details}\n`);
+    }
+    process.exit(res.exists && res.valid ? 0 : 1);
+  }
+}
+
+function runLogs() {
+  const verifyOnly = args.includes("--verify");
+  const isJson = args.includes("--json") || args.some((a) => a.startsWith("--format=json"));
+  const limitArg = args.find((a) => a.startsWith("--limit="));
+  const limit = limitArg ? Math.max(1, Number(limitArg.split("=")[1]) || 20) : 20;
+
+  const verification = verifyAuditLogChain();
+  const events = readOcsfAuditEvents({ limit });
+
+  if (isJson) {
+    console.log(JSON.stringify({ verification, events }, null, 2));
+    process.exit(verification.valid ? 0 : 1);
+  }
+
+  printBanner();
+  console.log(`======================================================================`);
+  console.log(`${ANSI.bold}📜 CHIMERAGUARD AUDIT LOGS // OCSF + HASH CHAINING SHA-256${ANSI.reset}`);
+  console.log(`======================================================================`);
+  console.log(`• Arquivo:       ${ANSI.cyan}${verification.logPath}${ANSI.reset}`);
+  console.log(`• Total Entradas:${verification.totalEntries}`);
+  console.log(
+    `• Cadeia SHA-256:${
+      verification.valid
+        ? `${ANSI.green} ÍNTEGRA (${verification.lastHash.slice(0, 16)}...)${ANSI.reset}`
+        : `${ANSI.red} QUEBRADA na linha ${verification.brokenAtLine}: ${verification.reason}${ANSI.reset}`
+    }`
+  );
+  console.log(`======================================================================\n`);
+
+  if (!verifyOnly) {
+    if (events.length === 0) {
+      console.log(`${ANSI.gray}Nenhum evento OCSF registrado até o momento.${ANSI.reset}\n`);
+    } else {
+      for (const ev of events) {
+        const sevColor = ev.severity_id >= 4 ? ANSI.red : ev.severity_id === 3 ? ANSI.yellow : ANSI.green;
+        console.log(
+          `  • ${sevColor}[${ev.severity || "Info"}]${ANSI.reset} ${ANSI.bold}${ev.class_name} (${ev.class_uid})${ANSI.reset} — ${ev.time_dt}`
+        );
+        console.log(`    ${ev.message}`);
+        console.log(`    Hash: ${ANSI.gray}${ev.entry_hash.slice(0, 16)}... (prev: ${ev.prev_hash.slice(0, 12)}...)${ANSI.reset}\n`);
+      }
+    }
+  }
+
+  process.exit(verification.valid ? 0 : 1);
+}
+
+async function runDoctor() {
+  const isJson = args.includes("--json") || args.some((a) => a.startsWith("--format=json"));
+  const platformInfo = detectPlatformInfo();
+  const gitRes = resolveExecutable("git");
+  const tools = await detectInstalledExternalTools({ cwd: process.cwd() });
+  const mcpClients = getMcpClientConfigPaths();
+
+  const payload = {
+    cliVersion: CLI_VERSION,
+    platform: platformInfo,
+    git: gitRes,
+    externalTools: tools,
+    mcpClientConfigs: mcpClients,
+  };
+
+  if (isJson) {
+    console.log(JSON.stringify(payload, null, 2));
+    process.exit(0);
+  }
+
+  printBanner();
+  console.log(`======================================================================`);
+  console.log(`${ANSI.bold}🩺 CHIMERAGUARD DOCTOR // DIAGNÓSTICO MULTI-PLATAFORMA${ANSI.reset}`);
+  console.log(`======================================================================`);
+  console.log(`• Sistema:        ${ANSI.bold}${platformInfo.os}${ANSI.reset} (${platformInfo.platform} / ${platformInfo.arch})`);
+  console.log(`• Node.js:        ${platformInfo.nodeVersion} | Release OS: ${platformInfo.release}`);
+  console.log(`• Ambiente:       WSL=${platformInfo.isWSL ? "Sim" : "Não"} | Container=${platformInfo.isContainer ? "Sim" : "Não"} | CI=${platformInfo.isCI ? "Sim" : "Não"}`);
+  console.log(`• Cores ANSI:     ${platformInfo.supportsColor ? "Ativadas" : "Desativadas (NO_COLOR / non-TTY)"}`);
+  console.log(`• Dados Locais:   ${ANSI.cyan}${platformInfo.globalDataDir}${ANSI.reset}`);
+  console.log(`• Git Binário:    ${gitRes.found ? `${ANSI.green}${gitRes.resolvedPath}${ANSI.reset}` : `${ANSI.yellow}Não encontrado no PATH${ANSI.reset}`}`);
+  console.log(`======================================================================\n`);
+
+  console.log(`🔌 FERRAMENTAS EXTERNAS OPCIONAIS:`);
+  for (const t of tools) {
+    const badge = t.available ? `${ANSI.green}[OK]${ANSI.reset}` : `${ANSI.gray}[OFF]${ANSI.reset}`;
+    const detail = t.available
+      ? `v${t.version || "?"}`
+      : `Instalar (${platformInfo.os}): ${ANSI.cyan}${t.installHint}${ANSI.reset}`;
+    console.log(`  ${badge} ${ANSI.bold}${t.tool}${ANSI.reset} — ${detail}`);
+  }
+
+  console.log(`\n🤖 CAMINHOS PADRÃO DE CONFIGURAÇÃO MCP (${platformInfo.os.toUpperCase()}):`);
+  console.log(`  • Claude Desktop: ${ANSI.cyan}${mcpClients.claudeDesktop}${ANSI.reset}`);
+  console.log(`  • Cursor:         ${ANSI.cyan}${mcpClients.cursor}${ANSI.reset}`);
+  console.log(`  • VS Code:        ${ANSI.cyan}${mcpClients.vscode}${ANSI.reset}`);
+  console.log(`  • Windsurf:       ${ANSI.cyan}${mcpClients.windsurf}${ANSI.reset}\n`);
+  process.exit(0);
 }
 
 function runInitConfig() {
@@ -856,6 +2048,70 @@ function printHelp() {
   ${ANSI.bold}chimeraguard ports <host>${ANSI.reset}          Auditoria de 37 portas TCP críticas (Redis, Mongo, MySQL, Postgres, RDP, etc)
 
   ${ANSI.bold}chimeraguard scan-dir [pasta]${ANSI.reset}      Caçador de segredos & SAST local (45+ patterns: AWS, Stripe, Slack, Discord)
+
+  ${ANSI.bold}chimeraguard deps [pasta]${ANSI.reset}          Auditoria de dependências (OSV.dev + CISA KEV) & Supply Chain npm
+    Opções:
+      --offline                   Usa apenas cache local sem consultar APIs externas
+      --no-dev                    Ignora devDependencies
+      --sbom[=arquivo]            Gera SBOM CycloneDX v1.5 (padrão: bom.cdx.json)
+      --fail-on=<critical|high>   Define severidade mínima para bloquear o Quality Gate (padrão: high)
+      --json / --sarif            Exporta relatório em JSON ou OASIS SARIF v2.1.0
+
+  ${ANSI.bold}chimeraguard update-db${ANSI.reset}             Sincroniza a base local de ameaças (CISA KEV + endoflife.date)
+    Opções:
+      --feed-url=<https://...>    URL opcional de feed declarativo de advisories
+      --json                      Retorna o resultado da sincronização em JSON
+
+  ${ANSI.bold}chimeraguard squad [pasta]${ANSI.reset}         Orquestrador Multi-Agente (Secrets, Code, Deps, Infra, DB, DOM, AI, Edge)
+    Opções:
+      --url=<https://...>         Inclui auditoria de borda HTTP (protegida por Scope Guard)
+      --agents=<lista>            Filtra agentes (ex: --agents=infra,db,deps)
+      --offline / --no-dev        Passa opções para o scanner de dependências
+      --fail-on=<critical|high>   Define severidade mínima para bloquear o Quality Gate (padrão: high)
+      --json / --sarif            Exporta relatório unificado em JSON ou SARIF v2.1.0
+
+  ${ANSI.bold}chimeraguard infra [pasta]${ANSI.reset}         Audita Dockerfile, docker-compose, GitHub Actions, Kubernetes e Terraform
+
+  ${ANSI.bold}chimeraguard code [pasta]${ANSI.reset}          Motor SAST poliglota (Python, PHP, Java, C#, Go, JS/TS, SQL)
+
+  ${ANSI.bold}chimeraguard db [pasta]${ANSI.reset}            Auditor de migrações SQL, RLS (Row Level Security) e Prisma unsafe queries
+
+  ${ANSI.bold}chimeraguard sbom [pasta]${ANSI.reset}          Gera inventário SBOM padrão CycloneDX v1.5 (PURL + SHA-512 + VEX)
+    Opções:
+      --no-dev / --with-vulns     Exclui devDependencies / embute vulnerabilidades OSV.dev
+      --output=<arquivo>          Salva o CycloneDX JSON em arquivo
+
+  ${ANSI.bold}chimeraguard adapters [pasta]${ANSI.reset}      Orquestra ferramentas externas (semgrep, trivy, gitleaks, nuclei)
+    Opções:
+      --list                      Lista ferramentas instaladas no ambiente
+      --tools=<lista>             Filtra adaptadores (ex: --tools=trivy,semgrep)
+      --url=<https://...>         Alvo para Nuclei (protegido por Scope Guard)
+
+  ${ANSI.bold}chimeraguard trust [pasta]${ANSI.reset}         Auditoria de quarentena pré-execução (IDE, IA, MCP, Unicode & scripts)
+    Opções:
+      --fail-on=<critical|high>   Define severidade mínima para bloquear (padrão: high)
+      --json / --sarif            Exporta relatório em JSON ou SARIF v2.1.0
+
+  ${ANSI.bold}chimeraguard mcp${ANSI.reset}                   Inicia servidor MCP nativo (stdio JSON-RPC 2.0 para agentes de IA)
+
+  ${ANSI.bold}chimeraguard mcp-lock [pasta]${ANSI.reset}      Anti-Rug-Pull: fixa ou verifica hashes SHA-256 dos servidores MCP
+    Opções:
+      --write                     Gera/atualiza .chimeraguard/mcp-lock.json
+      --verify                    Verifica integridade (exit 1 se houver drift)
+
+  ${ANSI.bold}chimeraguard logs${ANSI.reset}                  Exibe e verifica logs imutáveis OCSF (.chimeraguard/audit-log.jsonl)
+    Opções:
+      --verify                    Valida a cadeia SHA-256 de ponta a ponta
+      --limit=<N>                 Limita aos últimos N eventos (padrão: 20)
+
+  ${ANSI.bold}chimeraguard feed${ANSI.reset}                  Feed de vulnerabilidades recentes com filtro de validação e fontes
+    Opções:
+      --sync / --offline          Sincroniza fontes ao vivo ou usa apenas cache local
+      --days=<N>                  Filtra vulnerabilidades dos últimos N dias
+      --validated / --exploited   Filtra apenas falhas validadas ou exploradas na natureza (KEV)
+      --min-severity=<nivel>      CRITICAL | HIGH | MEDIUM | LOW
+      --ecosystem=<nome>          Filtra por ecossistema/produto (ex: npm, php, next)
+      --query=<texto> --limit=<N> Busca por texto/CVE e limita resultados (padrão: 15)
   
   ${ANSI.bold}chimeraguard jwt <token>${ANSI.reset}           Auditor de tokens JWT (detecta alg: none, expiração e decodifica claims)
 
@@ -866,6 +2122,8 @@ function printHelp() {
   ${ANSI.bold}chimeraguard entropy <senha>${ANSI.reset}       Calcula bits de Shannon e tempo de quebra em GPU cluster
 
   ${ANSI.bold}chimeraguard init-config${ANSI.reset}           Gera o template de configuração de escopo e IA
+
+  ${ANSI.bold}chimeraguard doctor${ANSI.reset}                Diagnóstico multi-plataforma (OS, Node, Git, ferramentas & caminhos MCP)
 
   ${ANSI.bold}chimeraguard help${ANSI.reset}                  Exibe este menu de ajuda
 `);
@@ -926,6 +2184,74 @@ switch (command) {
   case "sast":
     runScanDir();
     break;
+  case "deps":
+  case "sca":
+  case "supply-chain":
+  case "npm-audit":
+    runDeps();
+    break;
+  case "update-db":
+  case "update-intel":
+  case "sync-db":
+  case "threat-db":
+    runUpdateDb();
+    break;
+  case "squad":
+  case "full":
+  case "full-audit":
+  case "all":
+    runSquad();
+    break;
+  case "infra":
+  case "iac":
+  case "docker":
+  case "ci":
+    runInfra();
+    break;
+  case "code":
+  case "polyglot":
+    runCodePolyglot();
+    break;
+  case "db":
+  case "sql":
+  case "rls":
+    runDbAudit();
+    break;
+  case "sbom":
+  case "cyclonedx":
+    runSbom();
+    break;
+  case "adapters":
+  case "tools":
+  case "external":
+  case "hybrid":
+    runAdapters();
+    break;
+  case "trust":
+  case "quarantine":
+  case "inspect-repo":
+  case "trust-check":
+    runTrust();
+    break;
+  case "mcp":
+  case "mcp-server":
+    startMcpStdioServer({ version: CLI_VERSION });
+    break;
+  case "mcp-lock":
+  case "lock-mcp":
+    runMcpLock();
+    break;
+  case "logs":
+  case "audit-log":
+  case "audit-logs":
+    runLogs();
+    break;
+  case "feed":
+  case "news":
+  case "advisories":
+  case "latest-cves":
+    runFeed();
+    break;
   case "jwt":
     runJwt();
     break;
@@ -940,6 +2266,12 @@ switch (command) {
   case "init":
   case "config":
     runInitConfig();
+    break;
+  case "doctor":
+  case "env":
+  case "platform":
+  case "check-env":
+    runDoctor();
     break;
   case "version":
   case "-v":

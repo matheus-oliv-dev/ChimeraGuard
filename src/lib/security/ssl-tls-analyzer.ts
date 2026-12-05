@@ -115,9 +115,11 @@ export async function analyzeSslTls(targetUrl: string): Promise<SslTlsReport> {
         else if (daysUntilExpiry < 90) grade = "A";
         else if (issues.some(i => i.severity === "HIGH")) grade = "B";
 
+        const issuerStr = Array.isArray(issuerCN) ? issuerCN.join(", ") : issuerCN;
+        const subjectStr = Array.isArray(subjectCN) ? subjectCN.join(", ") : subjectCN;
         socket.destroy();
         finalize({
-          targetUrl: url, valid: !isExpired && authorized, issuer: issuerCN, subject: subjectCN,
+          targetUrl: url, valid: !isExpired && authorized, issuer: issuerStr, subject: subjectStr,
           subjectAltNames: san, validFrom, validTo, daysUntilExpiry, isExpired, isExpiringSoon,
           serialNumber: serial, fingerprint256: fp256, protocol, signatureAlgorithm: sigAlg,
           isSelfSigned, grade, issues, durationMs: Date.now() - startTime,

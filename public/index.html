@@ -1656,14 +1656,14 @@ jobs:
     function renderKnowledgeCards(items) {
       const grid = document.getElementById('knowledgeGrid');
       grid.innerHTML = items.map(item => `
-        <div class="brutal-card p-6 space-y-4 flex flex-col justify-between transition cursor-pointer" onclick="openKnowledgeModal('${item.id}')">
+        <div class="brutal-card p-6 space-y-4 flex flex-col justify-between transition cursor-pointer" onclick="openKnowledgeModal('${escapeHtml(item.id)}')">
           <div class="space-y-3">
             <div class="flex items-center justify-between text-xs font-mono">
-              <span class="px-3 py-1 bg-white text-black font-black uppercase text-[10px]">${item.category}</span>
-              <span class="text-neutral-400 uppercase font-bold">[${item.difficulty}]</span>
+              <span class="px-3 py-1 bg-white text-black font-black uppercase text-[10px]">${escapeHtml(item.category)}</span>
+              <span class="text-neutral-400 uppercase font-bold">[${escapeHtml(item.difficulty)}]</span>
             </div>
-            <h3 class="font-boxy font-black text-white text-xl uppercase leading-snug">${item.title}</h3>
-            <p class="text-sm text-neutral-300 font-sans line-clamp-3 leading-relaxed">${item.summary}</p>
+            <h3 class="font-boxy font-black text-white text-xl uppercase leading-snug">${escapeHtml(item.title)}</h3>
+            <p class="text-sm text-neutral-300 font-sans line-clamp-3 leading-relaxed">${escapeHtml(item.summary)}</p>
           </div>
 
           <div class="pt-4 border-t-2 border-monoblack-border flex items-center justify-between text-xs font-boxy font-black text-white uppercase tracking-wider">
@@ -1691,7 +1691,7 @@ jobs:
       document.getElementById('modalTitle').innerText = item.title;
       document.getElementById('modalSummary').innerText = item.summary;
       document.getElementById('modalThreat').innerText = item.threatMitigated;
-      document.getElementById('modalMitigations').innerHTML = item.mitigations.map(m => `<li>${m}</li>`).join('');
+      document.getElementById('modalMitigations').innerHTML = item.mitigations.map(m => `<li>${escapeHtml(m)}</li>`).join('');
       document.getElementById('modalCodeTitle').innerText = item.codeExample.title;
       document.getElementById('modalCodeSnippet').innerText = item.codeExample.code;
 
@@ -1848,7 +1848,7 @@ jobs:
     function renderAuditResult(data) {
       document.getElementById('resultUrl').innerText = data.url;
       document.getElementById('serverBadge').innerText = data.serverDetected || "UNKNOWN";
-      document.getElementById('scoreNumber').innerHTML = `${data.score}<span class="text-base font-normal text-neutral-400">/100</span>`;
+      document.getElementById('scoreNumber').innerHTML = `${escapeHtml(String(data.score))}<span class="text-base font-normal text-neutral-400">/100</span>`;
       document.getElementById('gradeVerdictText').innerText = data.gradeVerdict;
       
       const gradeEl = document.getElementById('gradeBadge');
@@ -1874,7 +1874,7 @@ jobs:
           <div class="border-l-4 border-green-500 pl-4 py-2 bg-green-950/20">
             <div class="flex items-center justify-between">
               <span class="font-bold text-white text-sm font-boxy uppercase">${escapeHtml(item.control)}</span>
-              <span class="text-green-400 font-black font-mono text-base">+${item.points} PTS</span>
+              <span class="text-green-400 font-black font-mono text-base">+${escapeHtml(String(item.points))} PTS</span>
             </div>
             <p class="text-xs text-neutral-300 mt-1 font-sans">${escapeHtml(item.explanation)}</p>
             <div class="text-xs text-green-300 font-bold mt-1.5 uppercase font-mono">💡 LESSON: ${escapeHtml(item.lesson)}</div>
@@ -1889,7 +1889,7 @@ jobs:
           <div class="border-l-4 border-red-500 pl-4 py-2 bg-red-950/20">
             <div class="flex items-center justify-between">
               <span class="font-bold text-white text-sm font-boxy uppercase">${escapeHtml(item.control)}</span>
-              <span class="text-red-400 font-black font-mono text-base">-${item.lostPoints} PTS</span>
+              <span class="text-red-400 font-black font-mono text-base">-${escapeHtml(String(item.lostPoints))} PTS</span>
             </div>
             <p class="text-xs text-red-200 mt-1 font-sans">⚠️ RISK: ${escapeHtml(item.risk)}</p>
             <div class="text-xs text-yellow-400 font-bold mt-1.5 uppercase font-mono">🔧 REMEDIATION: ${escapeHtml(item.lesson)}</div>
@@ -1914,12 +1914,12 @@ jobs:
       grid.innerHTML = controls.map(c => `
         <div class="brutal-card p-5 space-y-3 ${c.active ? 'border-green-500/80' : 'border-red-500/80'}">
           <div class="flex items-center justify-between">
-            <span class="font-mono text-xs font-bold text-white truncate uppercase">${c.name}</span>
+            <span class="font-mono text-xs font-bold text-white truncate uppercase">${escapeHtml(c.name)}</span>
             <span class="text-[11px] font-black uppercase px-2.5 py-1 ${c.active ? 'bg-green-500 text-black shadow-md shadow-green-500/30' : 'bg-red-500 text-white shadow-md shadow-red-500/30'}">
               ${c.active ? 'ACTIVE' : 'MISSING'}
             </span>
           </div>
-          <p class="text-xs text-neutral-300 font-sans leading-relaxed">${c.desc}</p>
+          <p class="text-xs text-neutral-300 font-sans leading-relaxed">${escapeHtml(c.desc)}</p>
         </div>
       `).join('');
 
@@ -1944,7 +1944,7 @@ jobs:
         flowContainer.innerHTML = chainData.nodes.map((node, idx) => `
           <div class="bg-monoblack-950 p-4 border-2 border-monoblack-border space-y-2 relative">
             <div class="flex items-center justify-between text-[11px] font-mono">
-              <span class="px-2 py-0.5 bg-red-500/20 text-red-400 font-bold uppercase border border-red-500/40">STEP ${idx + 1}: ${node.stage}</span>
+              <span class="px-2 py-0.5 bg-red-500/20 text-red-400 font-bold uppercase border border-red-500/40">STEP ${idx + 1}: ${escapeHtml(node.stage)}</span>
               <span class="text-neutral-500 text-[10px]">${escapeHtml((node.mitreTechnique || '').split(' ')[0])}</span>
             </div>
             <div class="font-boxy font-black text-white text-xs uppercase">${escapeHtml(node.title)}</div>
@@ -1968,12 +1968,12 @@ jobs:
           <div class="border-l-2 ${c.severity === 'PASSED' ? 'border-green-500 bg-green-950/20' : 'border-yellow-500 bg-yellow-950/20'} pl-3 py-1.5">
             <div class="flex items-center justify-between">
               <span class="text-white font-bold">${escapeHtml(c.name)}</span>
-              <span class="${c.severity === 'PASSED' ? 'text-green-400' : 'text-yellow-400'} font-bold">[${c.severity}]</span>
+              <span class="${c.severity === 'PASSED' ? 'text-green-400' : 'text-yellow-400'} font-bold">[${escapeHtml(c.severity)}]</span>
             </div>
             <div class="text-[11px] text-neutral-400 mt-0.5">
               HttpOnly: <strong class="${c.isHttpOnly ? 'text-green-400' : 'text-red-400'}">${c.isHttpOnly ? 'YES' : 'NO'}</strong> |
               Secure: <strong class="${c.isSecure ? 'text-green-400' : 'text-red-400'}">${c.isSecure ? 'YES' : 'NO'}</strong> |
-              SameSite: <strong class="text-white">${c.sameSite}</strong>
+              SameSite: <strong class="text-white">${escapeHtml(c.sameSite)}</strong>
             </div>
           </div>
         `).join('');
@@ -2036,7 +2036,7 @@ jobs:
                 <div class="px-2.5 py-1.5 ${borderClass} border text-white flex flex-col gap-0.5">
                   <div class="flex items-center gap-1.5">
                     <span class="text-[9px] px-1 ${badgeClass} uppercase">${escapeHtml(t.category === 'WP_PLUGIN' ? 'PLUGIN' : t.category)}</span>
-                    <span class="font-bold text-xs text-white">${escapeHtml(t.name)}${t.version ? ' <span class="' + (isPlugin ? 'text-purple-300' : 'text-cyan-400') + '">v' + escapeHtml(t.version) + '</span>' : ''}</span>
+                    <span class="font-bold text-xs text-white">${escapeHtml(t.name)}${t.version ? escapeHtml(' v' + t.version) : ''}</span>
                   </div>
                   <span class="text-[10px] text-neutral-400">${escapeHtml(t.evidence || '')}</span>
                 </div>
@@ -2108,7 +2108,7 @@ jobs:
         }
 
         if (cves.length > 0 || exposures.length > 0) {
-          const cveHtml = cves.map(c => `
+          cveFindingsList.innerHTML = `${cves.map(c => `
             <div class="border-l-2 border-red-500 bg-red-950/30 pl-3 py-1.5">
               <div class="flex items-center justify-between">
                 <span class="text-red-400 font-bold">${escapeHtml(c.cveId)}</span>
@@ -2117,9 +2117,7 @@ jobs:
               <div class="text-white font-bold mt-0.5">${escapeHtml(c.title)}</div>
               <div class="text-[11px] text-neutral-300 mt-0.5">🔧 ${escapeHtml(c.remediation)}</div>
             </div>
-          `).join('');
-
-          const expHtml = exposures.map(e => `
+          `).join('')}${exposures.map(e => `
             <div class="border-l-2 ${e.severity === 'CRITICAL' || e.severity === 'HIGH' ? 'border-red-500 bg-red-950/25' : 'border-yellow-500 bg-yellow-950/20'} pl-3 py-1.5">
               <div class="flex items-center justify-between">
                 <span class="${e.severity === 'CRITICAL' || e.severity === 'HIGH' ? 'text-red-400' : 'text-yellow-400'} font-bold">${escapeHtml(e.title)}</span>
@@ -2127,9 +2125,7 @@ jobs:
               </div>
               <div class="text-[11px] text-neutral-300 mt-0.5">🔧 ${escapeHtml(e.detail)}</div>
             </div>
-          `).join('');
-
-          cveFindingsList.innerHTML = cveHtml + expHtml;
+          `).join('')}`;
         } else {
           cveFindingsList.innerHTML = `<div class="text-green-400 text-xs">✓ Zero known PHP/Server banner CVEs (such as CVE-2024-4577), CMS leaks, or exposed sensitive files detected.</div>`;
         }
@@ -2146,12 +2142,12 @@ jobs:
       } else {
         const missedControls = missed.map(m => m.control);
         aiDiv.innerHTML = `
-          <p class="font-bold text-white text-base">${data.gradeVerdict}</p>
+          <p class="font-bold text-white text-base">${escapeHtml(data.gradeVerdict || '')}</p>
           ${missedControls.length > 0 ? `
             <div class="mt-4 space-y-2">
               <div class="text-xs font-boxy font-black uppercase tracking-wider text-yellow-400">PRIORITY REMEDIATIONS TO IMPROVE GRADE:</div>
               <ul class="list-disc list-inside text-sm text-neutral-300 space-y-1 font-sans">
-                ${missedControls.map(c => `<li>Apply defense patch for <strong class="text-white">${c}</strong></li>`).join('')}
+                ${missedControls.map(c => `<li>Apply defense patch for <strong class="text-white">${escapeHtml(c)}</strong></li>`).join('')}
               </ul>
             </div>
           ` : '<p class="text-sm text-green-400 font-bold">🎉 ZERO CRITICAL VULNERABILITIES REMAINING. EXCELLENT PERIMETER DEFENSE!</p>'}
@@ -2417,7 +2413,7 @@ jobs:
           <div class="brutal-card p-5 space-y-3 ${data.spf.isCompliant ? 'border-green-500/80' : 'border-red-500/80'}">
             <div class="flex items-center justify-between">
               <span class="font-bold text-white font-boxy text-sm">SPF (SENDER POLICY)</span>
-              <span class="px-2 py-0.5 text-[10px] font-black ${data.spf.present ? 'bg-green-500 text-black' : 'bg-red-500 text-white'} uppercase">${data.spf.present ? 'ACTIVE (' + data.spf.qualifier + ')' : 'MISSING'}</span>
+              <span class="px-2 py-0.5 text-[10px] font-black ${data.spf.present ? 'bg-green-500 text-black' : 'bg-red-500 text-white'} uppercase">${data.spf.present ? 'ACTIVE (' + escapeHtml(data.spf.qualifier) + ')' : 'MISSING'}</span>
             </div>
             <p class="text-xs text-neutral-300 font-sans">${data.spf.present ? escapeHtml(data.spf.rawRecord) : 'No SPF record found. Domain vulnerable to email spoofing.'}</p>
           </div>
@@ -2426,7 +2422,7 @@ jobs:
           <div class="brutal-card p-5 space-y-3 ${data.dmarc.isEnforcing ? 'border-green-500/80' : 'border-yellow-500/80'}">
             <div class="flex items-center justify-between">
               <span class="font-bold text-white font-boxy text-sm">DMARC POLICY</span>
-              <span class="px-2 py-0.5 text-[10px] font-black ${data.dmarc.isEnforcing ? 'bg-green-500 text-black' : 'bg-yellow-400 text-black'} uppercase">${data.dmarc.present ? 'p=' + data.dmarc.policy : 'MISSING'}</span>
+              <span class="px-2 py-0.5 text-[10px] font-black ${data.dmarc.isEnforcing ? 'bg-green-500 text-black' : 'bg-yellow-400 text-black'} uppercase">${data.dmarc.present ? 'p=' + escapeHtml(data.dmarc.policy) : 'MISSING'}</span>
             </div>
             <p class="text-xs text-neutral-300 font-sans">${data.dmarc.present ? escapeHtml(data.dmarc.rawRecord) : 'No DMARC enforcement found on _dmarc record.'}</p>
           </div>
@@ -2457,7 +2453,7 @@ jobs:
           onclick="selectTab(${idx})" 
           class="px-4 py-2 border-2 transition font-mono uppercase font-bold text-xs ${currentActiveTab === idx ? 'bg-white text-black border-white' : 'text-neutral-400 hover:text-white border-monoblack-border bg-monoblack-900'}"
         >
-          ${s.serverType.split(' ')[0]}
+          ${escapeHtml(s.serverType.split(' ')[0])}
         </button>
       `).join('');
 

@@ -1,0 +1,22 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "declaration": true,
+    "emitDeclarationOnly": true,
+    "rewriteRelativeImportExtensions": true,
+    "rootDir": "src",
+    "outDir": "dist"
+  },
+  "include": [
+    "src/index.ts",
+    "src/shield.ts",
+    "src/agents.ts"
+  ],
+  "exclude": [
+    "src/cli-source.ts",
+    "tests",
+    "scripts",
+    "api"
+  ]
+}

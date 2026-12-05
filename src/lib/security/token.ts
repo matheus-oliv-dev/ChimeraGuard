@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import type { AccessTokenClaims } from "@/types";
+import type { AccessTokenClaims } from "../../types/index.ts";
 
 const DEFAULT_SECRET = process.env.SUPABASE_JWT_SECRET || process.env.RATE_LIMIT_SECRET || "default-secret-jwt-key-min-32-chars";
 
