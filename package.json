@@ -86,7 +86,7 @@
   "devDependencies": {
     "@supabase/supabase-js": "^2.49.1",
     "@types/node": "^22.13.5",
-    "@vercel/node": "^5.1.8",
+    "@vercel/node": "^34.0.0",
     "esbuild": "^0.28.2",
     "typescript": "^5.7.3",
     "vitest": "^3.0.6"
