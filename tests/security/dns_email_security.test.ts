@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   parseSpfRecord,
   parseDmarcRecord,
@@ -54,12 +54,48 @@ describe("📧 DNS & Email Security Suite (SPF / DMARC / DNSSEC)", () => {
 
   describe("3. Auditoria Completa de Domínio (DoH)", () => {
     it("TEST-140: calcula pontuação e status seguro para domínio com SPF e DMARC", async () => {
-      // Teste com o próprio domínio público conhecido
-      const report = await auditDomainDnsSecurity("github.com");
-      expect(report.domain).toBe("github.com");
-      expect(report.spf.present).toBe(true);
-      expect(report.dmarc.present).toBe(true);
-      expect(report.emailSecurityScore).toBeGreaterThanOrEqual(50);
+      vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+        const url = String(input);
+        if (url.includes("name=_dmarc.github.com") && url.includes("type=TXT")) {
+          return new Response(
+            JSON.stringify({
+              Answer: [{ data: '"v=DMARC1; p=reject; pct=100; rua=mailto:dmarc@github.com"' }],
+            }),
+            { status: 200, headers: { "Content-Type": "application/dns-json" } }
+          );
+        }
+        if (url.includes("name=github.com") && url.includes("type=TXT")) {
+          return new Response(
+            JSON.stringify({
+              Answer: [{ data: '"v=spf1 include:_spf.google.com -all"' }],
+            }),
+            { status: 200, headers: { "Content-Type": "application/dns-json" } }
+          );
+        }
+        if (url.includes("type=MX")) {
+          return new Response(
+            JSON.stringify({ Answer: [{ data: "1 aspmx.l.google.com." }] }),
+            { status: 200, headers: { "Content-Type": "application/dns-json" } }
+          );
+        }
+        if (url.includes("type=DS")) {
+          return new Response(
+            JSON.stringify({ Answer: [{ data: "12345 13 2 ABCDEF" }] }),
+            { status: 200, headers: { "Content-Type": "application/dns-json" } }
+          );
+        }
+        return new Response(JSON.stringify({ Answer: [] }), { status: 200 });
+      });
+
+      try {
+        const report = await auditDomainDnsSecurity("github.com");
+        expect(report.domain).toBe("github.com");
+        expect(report.spf.present).toBe(true);
+        expect(report.dmarc.present).toBe(true);
+        expect(report.emailSecurityScore).toBeGreaterThanOrEqual(50);
+      } finally {
+        vi.restoreAllMocks();
+      }
     });
   });
 });

@@ -47,17 +47,28 @@ export function runBrowserHardeningAudit(rootDir = ".") {
 
   for (const file of srcFiles) {
     const content = fs.readFileSync(file, "utf-8");
-    const lines = content.split("\n");
+    const lines = content.split(/\r?\n/);
 
     for (const pattern of DOM_SINK_PATTERNS) {
       lines.forEach((line, index) => {
+        const trimmed = line.trim();
+        if (
+          !trimmed ||
+          trimmed.startsWith("//") ||
+          trimmed.startsWith("/*") ||
+          trimmed.startsWith("*") ||
+          /^\s*(?:regex|pattern)\s*:\s*\//.test(line) ||
+          /^\s*(?:title|name|description|remediation)\s*:\s*["'`]/.test(line)
+        ) {
+          return;
+        }
         if (pattern.regex.test(line)) {
           findings.push({
-            file: path.relative(rootDir, file),
+            file: path.relative(rootDir, file).replace(/\\/g, "/"),
             line: index + 1,
             rule: pattern.name,
             severity: pattern.severity,
-            snippet: line.trim().slice(0, 80),
+            snippet: trimmed.slice(0, 80),
           });
         }
       });
