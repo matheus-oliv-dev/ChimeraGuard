@@ -2152,7 +2152,7 @@ async function scanHostCriticalPorts(hostInput, timeoutMs = 1500) {
 import fs4 from "node:fs";
 import path4 from "node:path";
 var DEFAULT_OBSIDIAN_CONFIG = {
-  version: "1.6.0",
+  version: "2.0.0",
   scope: {
     allowlist: [],
     blocklist: ["*.gov.br", "*.mil.br", "*.jus.br"],
@@ -2858,7 +2858,7 @@ function convertSecretReportToSarif(report, version = "1.4.1") {
     ]
   };
 }
-function convertDependencyReportToSarif(report, version = "1.6.0") {
+function convertDependencyReportToSarif(report, version = "2.0.0") {
   const ruleMap = /* @__PURE__ */ new Map();
   const results = [];
   for (const vuln of report.vulnerabilities) {
@@ -2954,7 +2954,7 @@ function convertDependencyReportToSarif(report, version = "1.6.0") {
     ]
   };
 }
-function convertInfraReportToSarif(report, version = "1.6.0") {
+function convertInfraReportToSarif(report, version = "2.0.0") {
   const ruleMap = /* @__PURE__ */ new Map();
   const results = [];
   for (const finding of report.findings) {
@@ -3007,7 +3007,7 @@ function convertInfraReportToSarif(report, version = "1.6.0") {
     ]
   };
 }
-function convertSquadReportToSarif(report, version = "1.6.0") {
+function convertSquadReportToSarif(report, version = "2.0.0") {
   const ruleMap = /* @__PURE__ */ new Map();
   const results = [];
   for (const finding of report.findings) {
@@ -3086,7 +3086,7 @@ function convertSquadReportToSarif(report, version = "1.6.0") {
     ]
   };
 }
-function convertAdaptersReportToSarif(report, version = "1.6.0") {
+function convertAdaptersReportToSarif(report, version = "2.0.0") {
   const ruleMap = /* @__PURE__ */ new Map();
   const results = [];
   for (const finding of report.findings) {
@@ -3139,7 +3139,7 @@ function convertAdaptersReportToSarif(report, version = "1.6.0") {
     ]
   };
 }
-function convertRepoTrustReportToSarif(report, version = "1.6.0") {
+function convertRepoTrustReportToSarif(report, version = "2.0.0") {
   const ruleMap = /* @__PURE__ */ new Map();
   const results = [];
   for (const finding of report.findings) {
@@ -9899,7 +9899,7 @@ function appendOcsfAuditEvent(input, options) {
   fs17.mkdirSync(path19.dirname(logPath), { recursive: true });
   const now = Date.now();
   const prev_hash = readLastEntryHash(logPath);
-  const productVersion = options?.productVersion ?? "1.6.0";
+  const productVersion = options?.productVersion ?? "2.0.0";
   const eventCore = {
     time: now,
     time_dt: new Date(now).toISOString(),
@@ -10905,7 +10905,7 @@ function toolError(data) {
 }
 async function handleMcpMessage(msg, options) {
   const id = msg.id ?? null;
-  const version = options?.version ?? "1.6.0";
+  const version = options?.version ?? "2.0.0";
   const config = options?.config ?? loadObsidianConfig();
   if (msg.method === "notifications/initialized" || msg.id === void 0) {
     return null;
@@ -11196,7 +11196,7 @@ function startMcpStdioServer(options) {
 }
 
 // src/cli-source.ts
-var CLI_VERSION = "1.6.0";
+var CLI_VERSION = "2.0.0";
 var args = process.argv.slice(2);
 var command = args[0] || "help";
 var USE_COLOR = detectPlatformInfo().supportsColor;
@@ -13165,7 +13165,7 @@ switch (command) {
   case "version":
   case "-v":
   case "--version":
-    console.log("ChimeraGuard CLI v1.6.0 (formerly ObsidianSec)");
+    console.log(`ChimeraGuard CLI v${CLI_VERSION} (formerly ObsidianSec)`);
     break;
   default:
     printHelp();

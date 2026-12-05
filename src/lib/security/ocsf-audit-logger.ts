@@ -132,7 +132,7 @@ export function appendOcsfAuditEvent(
 
   const now = Date.now();
   const prev_hash = readLastEntryHash(logPath);
-  const productVersion = options?.productVersion ?? "1.6.0";
+  const productVersion = options?.productVersion ?? "2.0.0";
 
   const eventCore: Omit<OcsfEvent, "entry_hash"> = {
     time: now,

@@ -28,7 +28,7 @@ export interface ObsidianConfig {
 }
 
 export const DEFAULT_OBSIDIAN_CONFIG: ObsidianConfig = {
-  version: "1.6.0",
+  version: "2.0.0",
   scope: {
     allowlist: [],
     blocklist: ["*.gov.br", "*.mil.br", "*.jus.br"],

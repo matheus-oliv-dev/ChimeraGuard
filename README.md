@@ -4,7 +4,7 @@
 
 [![npm version](https://img.shields.io/npm/v/chimeraguard.svg?color=10b981&style=for-the-badge)](https://www.npmjs.com/package/chimeraguard)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=for-the-badge)](https://opensource.org/licenses/MIT)
-[![Tests](https://img.shields.io/badge/Tests-242%20%7C%2041%20files-10b981.svg?style=for-the-badge)](https://github.com/matheus-oliv-dev/ChimeraGuard/actions)
+[![Tests](https://img.shields.io/badge/Tests-302%20%7C%2057%20files-10b981.svg?style=for-the-badge)](https://github.com/matheus-oliv-dev/ChimeraGuard/actions)
 [![Security Tools: 33 Engines](https://img.shields.io/badge/Arsenal-33%20Engines%20in%201%20CLI-blueviolet.svg?style=for-the-badge)](https://github.com/matheus-oliv-dev/ChimeraGuard)
 [![Quality Gate](https://img.shields.io/badge/CI%2FCD-Quality%20Gate%20Ready-black.svg?style=for-the-badge)](https://github.com/matheus-oliv-dev/ChimeraGuard)
 

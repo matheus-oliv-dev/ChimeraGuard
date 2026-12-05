@@ -224,7 +224,7 @@ export async function handleMcpMessage(
   }
 ): Promise<JsonRpcResponse | null> {
   const id = msg.id ?? null;
-  const version = options?.version ?? "1.6.0";
+  const version = options?.version ?? "2.0.0";
   const config = options?.config ?? loadObsidianConfig();
 
   if (msg.method === "notifications/initialized" || msg.id === undefined) {

@@ -152,7 +152,7 @@ export function convertSecretReportToSarif(
  */
 export function convertDependencyReportToSarif(
   report: DependencyAuditReport,
-  version: string = "1.6.0"
+  version: string = "2.0.0"
 ): SarifLog {
   const ruleMap = new Map<string, SarifRule>();
   const results: SarifResult[] = [];
@@ -261,7 +261,7 @@ export function convertDependencyReportToSarif(
  */
 export function convertInfraReportToSarif(
   report: InfraAuditReport,
-  version: string = "1.6.0"
+  version: string = "2.0.0"
 ): SarifLog {
   const ruleMap = new Map<string, SarifRule>();
   const results: SarifResult[] = [];
@@ -324,7 +324,7 @@ export function convertInfraReportToSarif(
  */
 export function convertSquadReportToSarif(
   report: UnifiedSquadReport,
-  version: string = "1.6.0"
+  version: string = "2.0.0"
 ): SarifLog {
   const ruleMap = new Map<string, SarifRule>();
   const results: SarifResult[] = [];
@@ -421,7 +421,7 @@ export function convertSquadReportToSarif(
  */
 export function convertAdaptersReportToSarif(
   report: ExternalAdaptersReport,
-  version: string = "1.6.0"
+  version: string = "2.0.0"
 ): SarifLog {
   const ruleMap = new Map<string, SarifRule>();
   const results: SarifResult[] = [];
@@ -490,7 +490,7 @@ export function convertAdaptersReportToSarif(
  */
 export function convertRepoTrustReportToSarif(
   report: RepoTrustReport,
-  version: string = "1.6.0"
+  version: string = "2.0.0"
 ): SarifLog {
   const ruleMap = new Map<string, SarifRule>();
   const results: SarifResult[] = [];

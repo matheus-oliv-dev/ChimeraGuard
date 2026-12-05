@@ -58,7 +58,7 @@ import {
 } from "./lib/security/index.ts";
 import { runPolyglotAudit } from "./agents/polyglot/engine.ts";
 
-const CLI_VERSION = "1.6.0";
+const CLI_VERSION = "2.0.0";
 const args = process.argv.slice(2);
 const command = args[0] || "help";
 
@@ -2276,7 +2276,7 @@ switch (command) {
   case "version":
   case "-v":
   case "--version":
-    console.log("ChimeraGuard CLI v1.6.0 (formerly ObsidianSec)");
+    console.log(`ChimeraGuard CLI v${CLI_VERSION} (formerly ObsidianSec)`);
     break;
   default:
     printHelp();
