@@ -28,8 +28,12 @@ export interface SslTlsReport {
   durationMs: number;
 }
 
-export async function analyzeSslTls(targetUrl: string): Promise<SslTlsReport> {
+export async function analyzeSslTls(
+  targetUrl: string,
+  options?: { timeoutMs?: number }
+): Promise<SslTlsReport> {
   const startTime = Date.now();
+  const timeoutMs = options?.timeoutMs ?? 5000;
   let url = targetUrl.trim();
   if (!url.startsWith("http://") && !url.startsWith("https://")) url = `https://${url}`;
 
@@ -57,7 +61,7 @@ export async function analyzeSslTls(targetUrl: string): Promise<SslTlsReport> {
         issues: [{ severity: "CRITICAL", message: "Connection timed out — unable to establish TLS handshake." }],
         durationMs: Date.now() - startTime,
       });
-    }, 5000);
+    }, timeoutMs);
 
     const isIp = net.isIP(hostname) !== 0;
     const connectOptions: tls.ConnectionOptions = {

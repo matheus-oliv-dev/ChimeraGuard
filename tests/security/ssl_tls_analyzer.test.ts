@@ -12,7 +12,9 @@ describe("🔒 SSL/TLS Certificate & Protocol Analyzer", () => {
   });
 
   it("atribui nota F e registra issue para conexões que falham no handshake", async () => {
-    const report = await analyzeSslTls("https://invalid-host-that-does-not-exist.local");
+    const report = await analyzeSslTls("https://invalid-host-that-does-not-exist.invalid", {
+      timeoutMs: 1500,
+    });
     expect(report.valid).toBe(false);
     expect(report.grade).toBe("F");
     expect(report.issues.length).toBeGreaterThan(0);

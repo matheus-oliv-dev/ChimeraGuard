@@ -2333,8 +2333,9 @@ function validateTargetScope(target, config = DEFAULT_OBSIDIAN_CONFIG) {
 import tls from "node:tls";
 import net2 from "node:net";
 import { URL as URL2 } from "node:url";
-async function analyzeSslTls(targetUrl) {
+async function analyzeSslTls(targetUrl, options) {
   const startTime = Date.now();
+  const timeoutMs = options?.timeoutMs ?? 5e3;
   let url = targetUrl.trim();
   if (!url.startsWith("http://") && !url.startsWith("https://")) url = `https://${url}`;
   const parsed = new URL2(url);
@@ -2371,7 +2372,7 @@ async function analyzeSslTls(targetUrl) {
         issues: [{ severity: "CRITICAL", message: "Connection timed out \u2014 unable to establish TLS handshake." }],
         durationMs: Date.now() - startTime
       });
-    }, 5e3);
+    }, timeoutMs);
     const isIp = net2.isIP(hostname) !== 0;
     const connectOptions = {
       host: hostname,
