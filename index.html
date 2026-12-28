@@ -2820,28 +2820,12 @@ jobs:
         container.innerHTML = '<div class="brutal-card p-6 text-xs font-mono text-neutral-400">No tasks matching this filter.</div>';
         return;
       }
-      container.innerHTML = tasks.map((t) => {
-        const safeId = sanitizeTaskId(t.id);
-        const pct = t.progress ? t.progress.percent : 0;
-        const comp = t.progress ? t.progress.completed : 0;
-        const tot = t.progress ? t.progress.total : 0;
-        const stepsHtml = (t.steps || []).map((s) => `
-          <div class="flex items-center justify-between py-1 border-b border-monoblack-border/60 text-[11px] font-mono">
-            <div>
-              <span class="px-1.5 py-0.5 bg-monoblack-900 border border-monoblack-border text-white uppercase">${escapeHtml(s.engineId)}</span>
-              <span class="ml-1 px-1.5 py-0.5 ${s.riskLevel === 'ACTIVE' ? 'bg-yellow-500 text-black' : 'bg-neutral-800 text-neutral-300'} text-[10px] font-bold">${escapeHtml(s.riskLevel)}</span>
-              <span class="ml-2 text-neutral-300">${escapeHtml(s.target)}</span>
-              ${s.spawnedByStepId ? '<span class="ml-2 text-cyan-400">[PLANNER]</span>' : ''}
-            </div>
-            <div class="text-neutral-400">${escapeHtml(s.status)} (${s.findingsCount || 0})</div>
-          </div>
-        `).join('');
-        return `
+      container.innerHTML = tasks.map((t) => `
           <div class="brutal-card p-5 space-y-4">
             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-monoblack-border pb-3">
               <div>
                 <div class="flex items-center gap-2 flex-wrap">
-                  <span class="text-xs font-mono text-neutral-400">${escapeHtml(safeId)}</span>
+                  <span class="text-xs font-mono text-neutral-400">${escapeHtml(sanitizeTaskId(t.id))}</span>
                   <span class="px-2 py-0.5 bg-white text-black text-[10px] font-mono font-black uppercase">${escapeHtml(t.category)}</span>
                   <span class="px-2 py-0.5 border border-white text-white text-[10px] font-mono font-bold uppercase">${escapeHtml(t.status)}</span>
                   <span class="px-2 py-0.5 bg-neutral-800 text-white text-[10px] font-mono font-bold">GRADE ${escapeHtml(t.securityGrade)}</span>
@@ -2850,26 +2834,25 @@ jobs:
                 <div class="text-xs font-mono text-neutral-400">${escapeHtml(t.goal)}</div>
               </div>
               <div class="flex flex-wrap items-center gap-2">
-                <button type="button" data-ops-action="run" data-task-id="${safeId}" class="px-3 py-1.5 bg-white text-black font-mono font-black text-[11px] uppercase">RUN</button>
-                ${t.status === 'waiting_approval' ? `<button type="button" data-ops-action="approve" data-task-id="${safeId}" class="px-3 py-1.5 bg-yellow-400 text-black font-mono font-black text-[11px] uppercase">APPROVE ACTIVE</button>` : ''}
-                <button type="button" data-ops-action="retest" data-task-id="${safeId}" class="px-3 py-1.5 bg-monoblack-900 border border-white text-white font-mono font-bold text-[11px] uppercase">RETEST</button>
-                <button type="button" data-ops-action="graph" data-task-id="${safeId}" class="px-3 py-1.5 bg-monoblack-900 border border-monoblack-border text-neutral-300 font-mono font-bold text-[11px] uppercase">GRAPH</button>
-                <button type="button" data-ops-action="archive" data-task-id="${safeId}" class="px-3 py-1.5 bg-monoblack-900 border border-monoblack-border text-neutral-400 font-mono font-bold text-[11px] uppercase">ARCHIVE</button>
+                <button type="button" data-ops-action="run" data-task-id="${escapeHtml(sanitizeTaskId(t.id))}" class="px-3 py-1.5 bg-white text-black font-mono font-black text-[11px] uppercase">RUN</button>
+                <button type="button" data-ops-action="approve" data-task-id="${escapeHtml(sanitizeTaskId(t.id))}" class="px-3 py-1.5 bg-yellow-400 text-black font-mono font-black text-[11px] uppercase ${t.status === 'waiting_approval' ? '' : 'hidden'}">APPROVE ACTIVE</button>
+                <button type="button" data-ops-action="retest" data-task-id="${escapeHtml(sanitizeTaskId(t.id))}" class="px-3 py-1.5 bg-monoblack-900 border border-white text-white font-mono font-bold text-[11px] uppercase">RETEST</button>
+                <button type="button" data-ops-action="graph" data-task-id="${escapeHtml(sanitizeTaskId(t.id))}" class="px-3 py-1.5 bg-monoblack-900 border border-monoblack-border text-neutral-300 font-mono font-bold text-[11px] uppercase">GRAPH</button>
+                <button type="button" data-ops-action="archive" data-task-id="${escapeHtml(sanitizeTaskId(t.id))}" class="px-3 py-1.5 bg-monoblack-900 border border-monoblack-border text-neutral-400 font-mono font-bold text-[11px] uppercase">ARCHIVE</button>
               </div>
             </div>
             <div class="space-y-1">
               <div class="flex justify-between text-[11px] font-mono text-neutral-400">
-                <span>PROGRESS (${comp}/${tot})</span>
-                <span>${pct}%</span>
+                <span>PROGRESS (${Number(t.progress ? t.progress.completed : 0)}/${Number(t.progress ? t.progress.total : 0)})</span>
+                <span>${Number(t.progress ? t.progress.percent : 0)}%</span>
               </div>
               <div class="w-full h-2 bg-monoblack-900 border border-monoblack-border">
-                <div class="h-full bg-white" style="width:${pct}%"></div>
+                <div class="h-full bg-white" style="width:${Number(t.progress ? t.progress.percent : 0)}%"></div>
               </div>
             </div>
-            <div class="space-y-1">${stepsHtml}</div>
+            <div class="space-y-1">${(t.steps || []).map((s) => `<div class="flex items-center justify-between py-1 border-b border-monoblack-border/60 text-[11px] font-mono"><div><span class="px-1.5 py-0.5 bg-monoblack-900 border border-monoblack-border text-white uppercase">${escapeHtml(s.engineId)}</span><span class="ml-1 px-1.5 py-0.5 ${s.riskLevel === 'ACTIVE' ? 'bg-yellow-500 text-black' : 'bg-neutral-800 text-neutral-300'} text-[10px] font-bold">${escapeHtml(s.riskLevel)}</span><span class="ml-2 text-neutral-300">${escapeHtml(s.target)}</span>${s.spawnedByStepId ? '<span class="ml-2 text-cyan-400">[PLANNER]</span>' : ''}</div><div class="text-neutral-400">${escapeHtml(s.status)} (${Number(s.findingsCount || 0)})</div></div>`).join('')}</div>
           </div>
-        `;
-      }).join('');
+        `).join('');
     }
 
     function renderOpsFindings() {
@@ -2893,7 +2876,7 @@ jobs:
               <span class="px-2 py-0.5 border border-monoblack-border text-xs font-mono ${f.verificationStatus === 'FIXED' ? 'text-green-400' : 'text-yellow-300'}">${escapeHtml(f.verificationStatus)}</span>
               <span class="text-sm font-boxy font-bold text-white">${escapeHtml(f.title)}</span>
             </div>
-            <button type="button" data-ops-action="retest" data-task-id="${sanitizeTaskId(taskId)}" class="px-3 py-1 bg-monoblack-900 border border-white text-white text-[10px] font-mono uppercase">RETEST</button>
+            <button type="button" data-ops-action="retest" data-task-id="${escapeHtml(sanitizeTaskId(taskId))}" class="px-3 py-1 bg-monoblack-900 border border-white text-white text-[10px] font-mono uppercase">RETEST</button>
           </div>
           <div class="text-xs font-mono text-neutral-400">Target: ${escapeHtml(f.target)} | Engine: ${escapeHtml(f.engineId)}</div>
           <div class="text-[11px] font-mono text-neutral-300 bg-black p-2 border border-monoblack-border">${escapeHtml(f.evidence)}</div>
@@ -2917,8 +2900,8 @@ jobs:
               <div class="text-neutral-400 mt-1">Completed: ${escapeHtml((r.completedChecks || []).join(', ') || 'none')} | Missing: ${escapeHtml((r.missingChecks || []).join(', ') || 'none')}</div>
             </div>
             <div class="text-right">
-              <div class="text-white font-black">${r.coveragePercent}%</div>
-              <div class="text-neutral-400">${r.findingsCount} findings</div>
+              <div class="text-white font-black">${Number(r.coveragePercent)}%</div>
+              <div class="text-neutral-400">${Number(r.findingsCount)} findings</div>
             </div>
           </div>
         `).join('');
@@ -2969,30 +2952,15 @@ jobs:
       }
       const sc = data.scorecard || {};
       currentPurpleSigmaYaml = data.sigmaBundleYaml || '';
-      const mitreBadges = (sc.mitreCoverage || []).map((m) => `
-        <span class="px-2 py-0.5 border border-monoblack-border bg-black text-[11px]">${escapeHtml(m.technique)}: <strong>${escapeHtml(m.status)}</strong> (${m.vectorsCount})</span>
-      `).join('');
-      const rulesHtml = (sc.countermeasures || []).map((cm) => `
-        <div class="p-3 bg-black border border-monoblack-border space-y-2">
-          <div class="flex items-center justify-between">
-            <strong class="text-white">${escapeHtml(cm.findingTitle)}</strong>
-            <span class="text-[10px] text-neutral-400">${escapeHtml(cm.mitreTechnique)} | ${escapeHtml(cm.lgpdMapping)}</span>
-          </div>
-          <div class="text-[11px] text-cyan-300">Cloudflare WAF: ${escapeHtml(cm.cloudflareWafExpr)}</div>
-          <div class="text-[11px] text-yellow-300">ModSecurity: ${escapeHtml(cm.modSecurityRule)}</div>
-          <pre class="p-2 bg-monoblack-950 border border-monoblack-border overflow-x-auto text-[11px] text-green-300">${escapeHtml(cm.sigmaRuleYaml)}</pre>
-        </div>
-      `).join('') || '<div class="text-neutral-400">No exposed findings requiring new Blue Team rules.</div>';
-
       view.innerHTML = `
         <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
-          <div class="p-3 bg-black border border-monoblack-border"><div class="text-[10px] text-neutral-400">DEFENSE SCORE</div><div class="text-xl font-black text-white">${sc.blueDefenseScore ?? 100}% (${escapeHtml(sc.grade || 'A+')})</div></div>
-          <div class="p-3 bg-black border border-monoblack-border"><div class="text-[10px] text-neutral-400">BLOCKED</div><div class="text-xl font-black text-green-400">${sc.blockedCount ?? 0}</div></div>
-          <div class="p-3 bg-black border border-monoblack-border"><div class="text-[10px] text-neutral-400">EXPOSED</div><div class="text-xl font-black text-red-400">${sc.exposedCount ?? 0}</div></div>
-          <div class="p-3 bg-black border border-monoblack-border"><div class="text-[10px] text-neutral-400">HARDENED</div><div class="text-xl font-black text-cyan-400">${sc.hardenedCount ?? 0}</div></div>
+          <div class="p-3 bg-black border border-monoblack-border"><div class="text-[10px] text-neutral-400">DEFENSE SCORE</div><div class="text-xl font-black text-white">${Number(sc.blueDefenseScore ?? 100)}% (${escapeHtml(sc.grade || 'A+')})</div></div>
+          <div class="p-3 bg-black border border-monoblack-border"><div class="text-[10px] text-neutral-400">BLOCKED</div><div class="text-xl font-black text-green-400">${Number(sc.blockedCount ?? 0)}</div></div>
+          <div class="p-3 bg-black border border-monoblack-border"><div class="text-[10px] text-neutral-400">EXPOSED</div><div class="text-xl font-black text-red-400">${Number(sc.exposedCount ?? 0)}</div></div>
+          <div class="p-3 bg-black border border-monoblack-border"><div class="text-[10px] text-neutral-400">HARDENED</div><div class="text-xl font-black text-cyan-400">${Number(sc.hardenedCount ?? 0)}</div></div>
         </div>
-        <div class="flex flex-wrap gap-2">${mitreBadges}</div>
-        <div class="space-y-3">${rulesHtml}</div>
+        <div class="flex flex-wrap gap-2">${(sc.mitreCoverage || []).map((m) => `<span class="px-2 py-0.5 border border-monoblack-border bg-black text-[11px]">${escapeHtml(m.technique)}: <strong>${escapeHtml(m.status)}</strong> (${Number(m.vectorsCount)})</span>`).join('')}</div>
+        <div class="space-y-3">${(sc.countermeasures || []).length === 0 ? '<div class="text-neutral-400">No exposed findings requiring new Blue Team rules.</div>' : (sc.countermeasures || []).map((cm) => `<div class="p-3 bg-black border border-monoblack-border space-y-2"><div class="flex items-center justify-between"><strong class="text-white">${escapeHtml(cm.findingTitle)}</strong><span class="text-[10px] text-neutral-400">${escapeHtml(cm.mitreTechnique)} | ${escapeHtml(cm.lgpdMapping)}</span></div><div class="text-[11px] text-cyan-300">Cloudflare WAF: ${escapeHtml(cm.cloudflareWafExpr)}</div><div class="text-[11px] text-yellow-300">ModSecurity: ${escapeHtml(cm.modSecurityRule)}</div><pre class="p-2 bg-monoblack-950 border border-monoblack-border overflow-x-auto text-[11px] text-green-300">${escapeHtml(cm.sigmaRuleYaml)}</pre></div>`).join('')}</div>
       `;
     }
 
@@ -3087,7 +3055,7 @@ jobs:
           ? '<div class="text-green-400">No active high-probability attack paths.</div>'
           : paths.map((p) => `
             <div class="p-2 border border-monoblack-border bg-monoblack-950">
-              <div class="text-white font-bold">#${p.rank} -> ${escapeHtml(p.targetLabel)} (${Math.round(p.compositeProbability * 100)}%)</div>
+              <div class="text-white font-bold">#${Number(p.rank)} -> ${escapeHtml(p.targetLabel)} (${Number(Math.round(p.compositeProbability * 100))}%)</div>
               <div class="text-[11px] text-neutral-400">${escapeHtml(p.nodeIds.join(' -> '))}</div>
             </div>
           `).join('');
@@ -3102,7 +3070,7 @@ jobs:
               <input type="checkbox" class="ops-whatif-chk accent-white mt-0.5" value="${escapeHtml(c.nodeId)}" />
               <span>
                 <strong class="text-white">${escapeHtml(c.label)}</strong>
-                <div class="text-[11px] text-cyan-300">ROI: -${c.roiRiskReductionPercent}% risk | ${c.pathsCovered} path(s)</div>
+                <div class="text-[11px] text-cyan-300">ROI: -${Number(c.roiRiskReductionPercent)}% risk | ${Number(c.pathsCovered)} path(s)</div>
               </span>
             </label>
           `).join('');
@@ -3138,32 +3106,63 @@ jobs:
         });
       });
 
-      const edgesSvg = edges.map((e) => {
+      const ns = 'http://www.w3.org/2000/svg';
+      const svg = document.createElementNS(ns, 'svg');
+      svg.setAttribute('viewBox', `0 0 960 ${svgHeight}`);
+      svg.setAttribute('class', 'w-full min-w-[760px]');
+      svg.setAttribute('role', 'img');
+      svg.setAttribute('aria-label', '2D Kill Chain Graph');
+
+      for (const e of edges) {
         const p1 = pos.get(e.fromId);
         const p2 = pos.get(e.toId);
-        if (!p1 || !p2) return '';
+        if (!p1 || !p2) continue;
         const isCrit = critEdges.has(e.id);
         const stroke = isCrit ? '#ef4444' : e.relation === 'BLOCKED_BY' ? '#22c55e' : '#525252';
-        const sw = isCrit ? 2.5 : 1.2;
+        const sw = isCrit ? '2.5' : '1.2';
         const midX = Math.round((p1.x + p2.x) / 2);
-        return `<path d="M ${p1.x + 65} ${p1.y} C ${midX} ${p1.y}, ${midX} ${p2.y}, ${p2.x - 65} ${p2.y}" fill="none" stroke="${stroke}" stroke-width="${sw}" />`;
-      }).join('');
+        const pathEl = document.createElementNS(ns, 'path');
+        pathEl.setAttribute('d', `M ${p1.x + 65} ${p1.y} C ${midX} ${p1.y}, ${midX} ${p2.y}, ${p2.x - 65} ${p2.y}`);
+        pathEl.setAttribute('fill', 'none');
+        pathEl.setAttribute('stroke', stroke);
+        pathEl.setAttribute('stroke-width', sw);
+        svg.appendChild(pathEl);
+      }
 
-      const nodesSvg = nodes.map((n) => {
+      for (const n of nodes) {
         const p = pos.get(n.id);
-        if (!p) return '';
+        if (!p) continue;
         const fill = n.status === 'EXPOSED' ? '#7f1d1d' : n.status === 'BLOCKED' || n.status === 'HARDENED' ? '#14532d' : n.status === 'CROWN_JEWEL' ? '#1e3a8a' : '#171717';
         const border = n.status === 'EXPOSED' ? '#ef4444' : n.status === 'BLOCKED' || n.status === 'HARDENED' ? '#22c55e' : n.status === 'CROWN_JEWEL' ? '#60a5fa' : '#ffffff';
-        const shortLabel = escapeHtml(String(n.label || '').slice(0, 22));
-        return `
-          <g class="cursor-pointer" data-graph-node-id="${escapeHtml(n.id)}">
-            <rect x="${p.x - 65}" y="${p.y - 18}" width="130" height="36" fill="${fill}" stroke="${border}" stroke-width="1.5" />
-            <text x="${p.x}" y="${p.y + 4}" text-anchor="middle" fill="#ffffff" font-size="10" font-family="monospace">${shortLabel}</text>
-          </g>
-        `;
-      }).join('');
 
-      container.innerHTML = `<svg viewBox="0 0 960 ${svgHeight}" class="w-full min-w-[760px]" role="img" aria-label="2D Kill Chain Graph">${edgesSvg}${nodesSvg}</svg>`;
+        const g = document.createElementNS(ns, 'g');
+        g.setAttribute('class', 'cursor-pointer');
+        g.setAttribute('data-graph-node-id', String(n.id || ''));
+
+        const rect = document.createElementNS(ns, 'rect');
+        rect.setAttribute('x', String(p.x - 65));
+        rect.setAttribute('y', String(p.y - 18));
+        rect.setAttribute('width', '130');
+        rect.setAttribute('height', '36');
+        rect.setAttribute('fill', fill);
+        rect.setAttribute('stroke', border);
+        rect.setAttribute('stroke-width', '1.5');
+        g.appendChild(rect);
+
+        const textEl = document.createElementNS(ns, 'text');
+        textEl.setAttribute('x', String(p.x));
+        textEl.setAttribute('y', String(p.y + 4));
+        textEl.setAttribute('text-anchor', 'middle');
+        textEl.setAttribute('fill', '#ffffff');
+        textEl.setAttribute('font-size', '10');
+        textEl.setAttribute('font-family', 'monospace');
+        textEl.textContent = String(n.label || '').slice(0, 22);
+        g.appendChild(textEl);
+
+        svg.appendChild(g);
+      }
+
+      container.replaceChildren(svg);
     }
 
     document.addEventListener('change', async (ev) => {
@@ -3183,7 +3182,7 @@ jobs:
       if (!res.ok) return;
       const { simulation: s } = await res.json();
       box.classList.remove('hidden');
-      box.innerHTML = `<strong>WHAT-IF SIMULATION:</strong> Score ${s.beforeRiskScore} (${escapeHtml(s.beforeGrade)}) &rarr; <strong>${s.afterRiskScore} (${escapeHtml(s.afterGrade)})</strong> | Eliminated ${s.pathsEliminatedCount} attack path(s).`;
+      box.innerHTML = `<strong>WHAT-IF SIMULATION:</strong> Score ${Number(s.beforeRiskScore)} (${escapeHtml(s.beforeGrade)}) &rarr; <strong>${Number(s.afterRiskScore)} (${escapeHtml(s.afterGrade)})</strong> | Eliminated ${Number(s.pathsEliminatedCount)} attack path(s).`;
     });
 
     document.addEventListener('click', async (ev) => {
@@ -3202,8 +3201,8 @@ jobs:
       if (box) {
         box.innerHTML = `
           <div class="text-white font-bold">${escapeHtml(b.startLabel)}</div>
-          <div>Blast Score: <strong class="text-red-400">${b.blastScore}/100</strong> (Depth ${b.maxDepth})</div>
-          <div>Reachable Nodes: ${b.reachableNodeIds.length}</div>
+          <div>Blast Score: <strong class="text-red-400">${Number(b.blastScore)}/100</strong> (Depth ${Number(b.maxDepth)})</div>
+          <div>Reachable Nodes: ${Number(b.reachableNodeIds.length)}</div>
           <div>Impacts: ${escapeHtml((b.affectedImpacts || []).join(', ') || 'None')}</div>
         `;
       }
@@ -3234,19 +3233,11 @@ jobs:
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || 'Probe failed');
         const sc = data.scorecard || {};
-        const itemsHtml = (data.reports || []).flatMap((r) => r.findings || []).map((f) => `
-          <div class="p-2 border border-monoblack-border bg-black flex items-center justify-between gap-2">
-            <div>
-              <span class="px-1.5 py-0.5 ${f.purpleVerdict === 'EXPOSED' ? 'bg-red-600 text-white' : 'bg-green-600 text-white'} text-[10px] font-bold">${escapeHtml(f.purpleVerdict)}</span>
-              <strong class="ml-2 text-white">${escapeHtml(f.vector)}</strong>: ${escapeHtml(f.title)}
-            </div>
-            <span class="text-neutral-400">${escapeHtml(f.mitreTechnique)}</span>
-          </div>
-        `).join('');
+        const allFindings = (data.reports || []).reduce((acc, r) => acc.concat(r.findings || []), []);
         box.innerHTML = `
-          <div class="p-3 bg-black border border-white text-white font-bold">PURPLE DEFENSE SCORE: ${sc.blueDefenseScore ?? 100}% (${escapeHtml(sc.grade || 'A+')}) | BLOCKED: ${sc.blockedCount ?? 0} | EXPOSED: ${sc.exposedCount ?? 0}</div>
-          <div class="space-y-2">${itemsHtml}</div>
-          ${data.sigmaBundleYaml ? `<pre class="p-3 bg-black border border-monoblack-border overflow-x-auto text-[11px] text-green-300">${escapeHtml(data.sigmaBundleYaml)}</pre>` : ''}
+          <div class="p-3 bg-black border border-white text-white font-bold">PURPLE DEFENSE SCORE: ${Number(sc.blueDefenseScore ?? 100)}% (${escapeHtml(sc.grade || 'A+')}) | BLOCKED: ${Number(sc.blockedCount ?? 0)} | EXPOSED: ${Number(sc.exposedCount ?? 0)}</div>
+          <div class="space-y-2">${allFindings.map((f) => `<div class="p-2 border border-monoblack-border bg-black flex items-center justify-between gap-2"><div><span class="px-1.5 py-0.5 ${f.purpleVerdict === 'EXPOSED' ? 'bg-red-600 text-white' : 'bg-green-600 text-white'} text-[10px] font-bold">${escapeHtml(f.purpleVerdict)}</span><strong class="ml-2 text-white">${escapeHtml(f.vector)}</strong>: ${escapeHtml(f.title)}</div><span class="text-neutral-400">${escapeHtml(f.mitreTechnique)}</span></div>`).join('')}</div>
+          <pre class="p-3 bg-black border border-monoblack-border overflow-x-auto text-[11px] text-green-300">${escapeHtml(data.sigmaBundleYaml || '')}</pre>
         `;
       } catch (err) {
         box.innerHTML = `<div class="p-3 border border-red-500 text-red-300">${escapeHtml(err.message)}</div>`;
