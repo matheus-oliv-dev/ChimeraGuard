@@ -26,6 +26,37 @@ import {
   syncThreatFeed,
   type FeedSourceId,
 } from "./threat-feed-aggregator.ts";
+import {
+  approveTaskSteps,
+  createTask,
+  getTask,
+  getTaskPurpleScorecard,
+  listTasks,
+  retestTask,
+  runTask,
+  type TaskCategory,
+  type TaskEngineExecutorMap,
+  type TaskEngineId,
+  type TaskStatus,
+} from "./task-engine.ts";
+import {
+  computeCoverageMatrix,
+  listExplorationGraphs,
+  loadAssetGraph,
+  queryAssetContext,
+} from "./dual-graph-engine.ts";
+import {
+  runApiBoundaryProbe,
+  runRateLimitResilienceProbe,
+  runWebCanaryProbe,
+  type RedProbeReport,
+} from "./red-team-prober.ts";
+import {
+  buildPurpleTeamScorecard,
+  exportSigmaBundleYaml,
+  generateBlueCountermeasureForFinding,
+} from "./blue-team-rules.ts";
+import type { LgpdLegalBasis } from "./lgpd-compliance-guard.ts";
 
 export interface JsonRpcRequest {
   jsonrpc: "2.0";
@@ -190,6 +221,139 @@ export const CHIMERA_MCP_TOOLS: McpToolDefinition[] = [
       },
     },
   },
+  {
+    name: "chimera_task_create",
+    description:
+      "Cria uma tarefa stateful orientada a objetivo (recon, web-edge, api-hardening, code-sast, supply-chain, full-squad, custom) protegida por Scope Guard e opcionalmente já inicia a execução.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        category: {
+          type: "string",
+          enum: ["recon", "web-edge", "api-hardening", "code-sast", "supply-chain", "full-squad", "custom"],
+        },
+        target: { type: "string", description: "URL, domínio, IP ou diretório alvo" },
+        name: { type: "string" },
+        goal: { type: "string" },
+        engines: { type: "array", items: { type: "string" } },
+        secondaryUrl: { type: "string" },
+        autoExpand: { type: "boolean" },
+        requireApprovalForActive: { type: "boolean" },
+        autoRun: { type: "boolean" },
+        autoApproveActive: { type: "boolean" },
+        offline: { type: "boolean" },
+      },
+      required: ["category", "target"],
+    },
+  },
+  {
+    name: "chimera_task_list",
+    description:
+      "Lista tarefas de segurança persistidas no workspace com status, progresso, grade e quantidade de achados.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        status: {
+          type: "string",
+          enum: ["queued", "running", "paused", "waiting_approval", "completed", "failed", "archived"],
+        },
+        includeArchived: { type: "boolean" },
+      },
+    },
+  },
+  {
+    name: "chimera_task_run",
+    description:
+      "Executa ou retoma uma tarefa stateful (aprovando etapas ativas pendentes quando approveActiveSteps=true).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        taskId: { type: "string" },
+        approveActiveSteps: { type: "boolean" },
+        offline: { type: "boolean" },
+      },
+      required: ["taskId"],
+    },
+  },
+  {
+    name: "chimera_task_retest",
+    description:
+      "Reexecuta apenas os engines ligados a achados em aberto para verificar correção (FIXED, STILL_OPEN, REGRESSED).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        taskId: { type: "string" },
+        findingIds: { type: "array", items: { type: "string" } },
+        offline: { type: "boolean" },
+      },
+      required: ["taskId"],
+    },
+  },
+  {
+    name: "chimera_workspace_graph",
+    description:
+      "Consulta o Grafo Duplo (Asset Graph + Exploration Graph + Matriz de Cobertura + Próximos Checks Recomendados) ou o contexto bidirecional de um ativo específico.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        assetId: { type: "string", description: "ID opcional do ativo para consulta bidirecional" },
+      },
+    },
+  },
+  {
+    name: "chimera_red_probe",
+    description:
+      "Executa sondagem Red Team não-destrutiva (api-probe, web-probe, rate-probe) com ScopeGuard, atestado LGPD e sanitização obrigatória de PII.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        url: { type: "string", description: "URL alvo autorizada" },
+        probes: { type: "array", items: { type: "string" } },
+        authorizedConfirmed: { type: "boolean", description: "Confirmação explícita de autorização" },
+        legalBasis: {
+          type: "string",
+          enum: ["OWNER_CONSENT", "CONTRACTUAL_PENTEST", "LEGITIMATE_INTEREST_SELF_AUDIT"],
+        },
+        burstCount: { type: "number" },
+      },
+      required: ["url", "authorizedConfirmed"],
+    },
+  },
+  {
+    name: "chimera_blue_rules",
+    description:
+      "Gera contramedidas Blue Team determinísticas (Sigma YAML, Cloudflare WAF, ModSecurity, Nginx e teste de regressão) para uma tarefa ou lista de achados.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        taskId: { type: "string" },
+        findings: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              category: { type: "string" },
+              title: { type: "string" },
+              severity: { type: "string" },
+              cwe: { type: "string" },
+            },
+          },
+        },
+      },
+    },
+  },
+  {
+    name: "chimera_purple_scorecard",
+    description:
+      "Retorna o Purple Team Scorecard (taxa de defesa Red vs Blue, cobertura MITRE ATT&CK, prontidão LGPD e bundle Sigma YAML) de uma tarefa.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        taskId: { type: "string" },
+      },
+      required: ["taskId"],
+    },
+  },
 ];
 
 function toolSuccess(data: unknown): { content: Array<{ type: "text"; text: string }> } {
@@ -221,6 +385,8 @@ export async function handleMcpMessage(
     fetchImpl?: typeof fetch;
     enableAuditLog?: boolean;
     auditLogDir?: string;
+    workspaceDir?: string;
+    taskEngineExecutors?: TaskEngineExecutorMap;
   }
 ): Promise<JsonRpcResponse | null> {
   const id = msg.id ?? null;
@@ -466,6 +632,193 @@ export async function handleMcpMessage(
               totalMatched: items.length,
               warnings: syncWarnings,
               items,
+            }),
+          };
+        }
+
+        case "chimera_task_create": {
+          const baseDir = options?.workspaceDir ?? options?.auditLogDir;
+          const category = (typeof args.category === "string" ? args.category : "web-edge") as TaskCategory;
+          const target = typeof args.target === "string" ? args.target : "";
+          const engines = Array.isArray(args.engines)
+            ? (args.engines.filter((e): e is string => typeof e === "string") as TaskEngineId[])
+            : undefined;
+          let task = createTask(
+            {
+              category,
+              target,
+              name: typeof args.name === "string" ? args.name : undefined,
+              goal: typeof args.goal === "string" ? args.goal : undefined,
+              engines,
+              secondaryUrl: typeof args.secondaryUrl === "string" ? args.secondaryUrl : undefined,
+              autoExpand: typeof args.autoExpand === "boolean" ? args.autoExpand : undefined,
+              requireApprovalForActive:
+                typeof args.requireApprovalForActive === "boolean"
+                  ? args.requireApprovalForActive
+                  : undefined,
+            },
+            { baseDir, config }
+          );
+          if (args.autoRun === true) {
+            task = await runTask(task.id, {
+              baseDir,
+              config,
+              offline: args.offline === true,
+              autoApproveActive: args.autoApproveActive === true,
+              enableAuditLog: options?.enableAuditLog,
+              engineExecutors: options?.taskEngineExecutors,
+            });
+          }
+          return { jsonrpc: "2.0", id, result: toolSuccess(task) };
+        }
+
+        case "chimera_task_list": {
+          const baseDir = options?.workspaceDir ?? options?.auditLogDir;
+          const status = typeof args.status === "string" ? (args.status as TaskStatus) : undefined;
+          const tasks = listTasks({
+            baseDir,
+            status,
+            includeArchived: args.includeArchived === true,
+          });
+          return { jsonrpc: "2.0", id, result: toolSuccess({ total: tasks.length, tasks }) };
+        }
+
+        case "chimera_task_run": {
+          const baseDir = options?.workspaceDir ?? options?.auditLogDir;
+          const taskId = typeof args.taskId === "string" ? args.taskId : "";
+          if (!taskId) {
+            return {
+              jsonrpc: "2.0",
+              id,
+              result: toolError({ errorCode: "MISSING_TASK_ID", reason: "Parâmetro 'taskId' obrigatório." }),
+            };
+          }
+          if (args.approveActiveSteps === true) {
+            approveTaskSteps(taskId, "all", { baseDir });
+          }
+          const task = await runTask(taskId, {
+            baseDir,
+            config,
+            offline: args.offline === true,
+            autoApproveActive: args.approveActiveSteps === true,
+            enableAuditLog: options?.enableAuditLog,
+            engineExecutors: options?.taskEngineExecutors,
+          });
+          return { jsonrpc: "2.0", id, result: toolSuccess(task) };
+        }
+
+        case "chimera_task_retest": {
+          const baseDir = options?.workspaceDir ?? options?.auditLogDir;
+          const taskId = typeof args.taskId === "string" ? args.taskId : "";
+          if (!taskId) {
+            return {
+              jsonrpc: "2.0",
+              id,
+              result: toolError({ errorCode: "MISSING_TASK_ID", reason: "Parâmetro 'taskId' obrigatório." }),
+            };
+          }
+          const findingIds = Array.isArray(args.findingIds)
+            ? args.findingIds.filter((f): f is string => typeof f === "string")
+            : undefined;
+          const result = await retestTask(taskId, {
+            baseDir,
+            config,
+            findingIds,
+            offline: args.offline === true,
+            enableAuditLog: options?.enableAuditLog,
+            engineExecutors: options?.taskEngineExecutors,
+          });
+          return { jsonrpc: "2.0", id, result: toolSuccess(result) };
+        }
+
+        case "chimera_workspace_graph": {
+          const baseDir = options?.workspaceDir ?? options?.auditLogDir;
+          const assetGraph = loadAssetGraph(baseDir);
+          const expGraphs = listExplorationGraphs(baseDir);
+          if (typeof args.assetId === "string" && args.assetId.trim()) {
+            const ctx = queryAssetContext(assetGraph, expGraphs, args.assetId.trim());
+            return { jsonrpc: "2.0", id, result: toolSuccess(ctx) };
+          }
+          const coverage = computeCoverageMatrix(assetGraph, expGraphs);
+          return {
+            jsonrpc: "2.0",
+            id,
+            result: toolSuccess({
+              assetGraph,
+              explorationGraphsCount: expGraphs.length,
+              coverage,
+            }),
+          };
+        }
+
+        case "chimera_red_probe": {
+          const url = typeof args.url === "string" ? args.url : "";
+          const authorizedConfirmed = args.authorizedConfirmed === true;
+          const legalBasis = typeof args.legalBasis === "string" ? (args.legalBasis as LgpdLegalBasis) : undefined;
+          const probes = Array.isArray(args.probes)
+            ? args.probes.filter((p): p is string => typeof p === "string")
+            : ["api", "web", "rate"];
+          const reports: RedProbeReport[] = [];
+          const probeOpts = {
+            config,
+            authorizedConfirmed,
+            legalBasis,
+            baseDir: options?.workspaceDir ?? options?.auditLogDir,
+            enableAuditLog: options?.enableAuditLog,
+            fetchImpl: options?.fetchImpl,
+            sleepImpl: async () => {},
+            burstCount: typeof args.burstCount === "number" ? args.burstCount : undefined,
+          };
+          if (probes.includes("api") || probes.includes("api-probe")) {
+            reports.push(await runApiBoundaryProbe(url, probeOpts));
+          }
+          if (probes.includes("web") || probes.includes("web-probe")) {
+            reports.push(await runWebCanaryProbe(url, probeOpts));
+          }
+          if (probes.includes("rate") || probes.includes("rate-probe")) {
+            reports.push(await runRateLimitResilienceProbe(url, probeOpts));
+          }
+          const scorecard = buildPurpleTeamScorecard({ target: url, redReports: reports });
+          return { jsonrpc: "2.0", id, result: toolSuccess({ reports, scorecard }) };
+        }
+
+        case "chimera_blue_rules": {
+          const baseDir = options?.workspaceDir ?? options?.auditLogDir;
+          const taskId = typeof args.taskId === "string" ? args.taskId : undefined;
+          const rawFindings = taskId
+            ? getTask(taskId, { baseDir })?.findings ?? []
+            : Array.isArray(args.findings)
+              ? (args.findings as Array<{ category?: string; title?: string; severity?: string; cwe?: string }>)
+              : [];
+          const countermeasures = rawFindings.map((f) =>
+            generateBlueCountermeasureForFinding({
+              category: f.category || "EDGE_HEADER",
+              title: f.title || "Security Finding",
+              severity: f.severity,
+              cwe: f.cwe,
+            })
+          );
+          return {
+            jsonrpc: "2.0",
+            id,
+            result: toolSuccess({
+              total: countermeasures.length,
+              countermeasures,
+              sigmaBundleYaml: exportSigmaBundleYaml(countermeasures),
+            }),
+          };
+        }
+
+        case "chimera_purple_scorecard": {
+          const baseDir = options?.workspaceDir ?? options?.auditLogDir;
+          const taskId = typeof args.taskId === "string" ? args.taskId : "";
+          const scorecard = getTaskPurpleScorecard(taskId, { baseDir });
+          return {
+            jsonrpc: "2.0",
+            id,
+            result: toolSuccess({
+              scorecard,
+              sigmaBundleYaml: exportSigmaBundleYaml(scorecard.countermeasures),
             }),
           };
         }

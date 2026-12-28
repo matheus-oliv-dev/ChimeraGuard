@@ -1,18 +1,62 @@
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
+import { spawn } from "node:child_process";
 import { auditUniversalEndpoint } from "../scanner/universal-web-scanner.ts";
 import { analyzeCspPolicy } from "../lib/security/csp-analyzer.ts";
 import { GeminiProvider, BuiltinCognitiveSimulator, OpenAIProvider, OllamaLocalProvider } from "../agents/ai/llm-provider.ts";
 import { CYBERBRAIN_SYSTEM_PROMPT } from "../agents/ai/prompts.ts";
 import { KNOWLEDGE_BASE } from "../data/knowledge.ts";
 import { validateTargetScope } from "../lib/security/scope-guard.ts";
-import { loadObsidianConfig } from "../lib/config/obsidian-config.ts";
+import { loadObsidianConfig, type ObsidianConfig } from "../lib/config/obsidian-config.ts";
 import {
   filterThreatFeed,
   loadThreatFeed,
   syncThreatFeed,
 } from "../lib/security/threat-feed-aggregator.ts";
+import {
+  archiveTask,
+  approveTaskSteps,
+  createTask,
+  getTask,
+  getTaskPurpleScorecard,
+  getWorkspaceOverview,
+  listTasks,
+  pauseTask,
+  retestTask,
+  runTask,
+  type TaskCategory,
+  type TaskEngineExecutorMap,
+  type TaskEngineId,
+  type TaskProgressEvent,
+} from "../lib/security/task-engine.ts";
+import {
+  buildPurpleTeamScorecard,
+  exportSigmaBundleYaml,
+  generateBlueCountermeasureForFinding,
+} from "../lib/security/blue-team-rules.ts";
+import {
+  buildRiskGraphFromWorkspace,
+  computeBlastRadius,
+  computeChokepoints,
+  computeShortestAttackPaths,
+  simulateWhatIf,
+} from "../lib/security/graph-risk-engine.ts";
+import { readOcsfAuditEvents, verifyAuditLogChain } from "../lib/security/ocsf-audit-logger.ts";
+import {
+  runApiBoundaryProbe,
+  runRateLimitResilienceProbe,
+  runWebCanaryProbe,
+  type RedProbeReport,
+} from "../lib/security/red-team-prober.ts";
+import { createControlledLabServer, type ControlledLabServer } from "../lib/security/controlled-lab.ts";
+import type { LgpdLegalBasis } from "../lib/security/lgpd-compliance-guard.ts";
+import {
+  computeCoverageMatrix,
+  listExplorationGraphs,
+  loadAssetGraph,
+  loadExplorationGraph,
+} from "../lib/security/dual-graph-engine.ts";
 
 // Proteção global contra encerramento inesperado do processo por sockets remotos
 process.on("uncaughtException", (err) => {
@@ -103,9 +147,77 @@ function checkRateLimit(ip: string, maxRequests = 10, windowMs = 60000): { allow
 }
 
 /**
+ * Lê o corpo JSON de uma requisição HTTP com limite de tamanho anti-OOM.
+ */
+function readJsonBody(req: http.IncomingMessage, maxBytes = 65536): Promise<Record<string, any>> {
+  return new Promise((resolve, reject) => {
+    let body = "";
+    req.on("data", (chunk) => {
+      body += chunk;
+      if (body.length > maxBytes) {
+        req.destroy();
+        reject(new Error("Payload excedeu o limite permitido."));
+      }
+    });
+    req.on("end", () => {
+      try {
+        resolve(body ? JSON.parse(body) : {});
+      } catch {
+        reject(new Error("JSON inválido no corpo da requisição."));
+      }
+    });
+    req.on("error", reject);
+  });
+}
+
+function getEmbeddedSeaHtml(): string | null {
+  try {
+    const proc = process as unknown as {
+      getBuiltinModule?: (id: string) => {
+        isSea?: () => boolean;
+        getAsset?: (key: string, encoding: string) => string;
+      };
+    };
+    const sea = proc.getBuiltinModule?.("node:sea");
+    if (sea?.isSea?.() && typeof sea.getAsset === "function") {
+      return sea.getAsset("index.html", "utf8");
+    }
+  } catch {
+    // Not running inside a Node.js SEA or asset unavailable
+  }
+  return null;
+}
+
+/**
  * Servidor Web Nativo ChimeraGuard Dashboard (Resiliente, Rate-Limited e Blindado)
  */
-export function createWebServer() {
+export function createWebServer(options?: {
+  baseDir?: string;
+  engineExecutors?: TaskEngineExecutorMap;
+  config?: ObsidianConfig;
+  embeddedIndexHtml?: string;
+  publicDir?: string;
+  fetchImpl?: typeof fetch;
+}) {
+  const baseDir = options?.baseDir ?? process.cwd();
+  const publicDir = options?.publicDir ? path.resolve(options.publicDir) : PUBLIC_DIR;
+  const embeddedHtml = options?.embeddedIndexHtml ?? getEmbeddedSeaHtml();
+  const taskSubscribers = new Map<string, Set<http.ServerResponse>>();
+  let activeLab: { instance: ControlledLabServer; port: number; url: string } | null = null;
+
+  const publishTaskEvent = (event: TaskProgressEvent) => {
+    const subs = taskSubscribers.get(event.taskId);
+    if (!subs || subs.size === 0) return;
+    const payload = `event: progress\ndata: ${JSON.stringify(event)}\n\n`;
+    for (const subRes of subs) {
+      try {
+        subRes.write(payload);
+      } catch {
+        subs.delete(subRes);
+      }
+    }
+  };
+
   const server = http.createServer(async (req, res) => {
     try {
       const parsedUrl = new URL(req.url || "/", `http://${req.headers.host}`);
@@ -487,18 +599,616 @@ export function createWebServer() {
       }
 
       // ==========================================
-      // Servir Arquivos Estáticos da Pasta /public
+      // API: /api/workspace (Visão Geral Ops & Tasks)
       // ==========================================
-      let filePath = path.join(PUBLIC_DIR, pathname === "/" ? "index.html" : pathname);
+      if (pathname === "/api/workspace" && req.method === "GET") {
+        const rateCheck = checkRateLimit(clientIp, 60, 60000);
+        if (!rateCheck.allowed) {
+          res.writeHead(429, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ error: "Limite de requisições excedido." }));
+          return;
+        }
+        const overview = getWorkspaceOverview({ baseDir, config: options?.config });
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify(overview));
+        return;
+      }
 
-      if (!filePath.startsWith(PUBLIC_DIR)) {
+      // ==========================================
+      // API: /api/assets (Asset Graph + Coverage Matrix)
+      // ==========================================
+      if (pathname === "/api/assets" && req.method === "GET") {
+        const rateCheck = checkRateLimit(clientIp, 60, 60000);
+        if (!rateCheck.allowed) {
+          res.writeHead(429, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ error: "Limite de requisições excedido." }));
+          return;
+        }
+        const assetGraph = loadAssetGraph(baseDir);
+        const expGraphs = listExplorationGraphs(baseDir);
+        const coverage = computeCoverageMatrix(assetGraph, expGraphs);
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ assetGraph, coverage }));
+        return;
+      }
+
+      // ==========================================
+      // API: /api/tasks (Listar & Criar Tarefas)
+      // ==========================================
+      if (pathname === "/api/tasks" && req.method === "GET") {
+        const rateCheck = checkRateLimit(clientIp, 60, 60000);
+        if (!rateCheck.allowed) {
+          res.writeHead(429, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ error: "Limite de requisições excedido." }));
+          return;
+        }
+        const includeArchived = parsedUrl.searchParams.get("archived") === "1";
+        const tasks = listTasks({ baseDir, includeArchived });
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ total: tasks.length, tasks }));
+        return;
+      }
+
+      if (pathname === "/api/tasks" && req.method === "POST") {
+        const rateCheck = checkRateLimit(clientIp, 20, 60000);
+        if (!rateCheck.allowed) {
+          res.writeHead(429, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ error: "Limite de requisições excedido." }));
+          return;
+        }
+        try {
+          const payload = await readJsonBody(req);
+          const category = (typeof payload.category === "string" ? payload.category : "web-edge") as TaskCategory;
+          const target = typeof payload.target === "string" ? payload.target.trim() : "";
+          const secondaryUrl = typeof payload.secondaryUrl === "string" ? payload.secondaryUrl.trim() : undefined;
+          const isExternalTarget =
+            category === "recon" ||
+            category === "web-edge" ||
+            category === "api-hardening" ||
+            category === "red-team" ||
+            category === "purple-exercise" ||
+            category === "custom" ||
+            Boolean(secondaryUrl);
+
+          if (isExternalTarget && payload.acceptedTerms !== true) {
+            res.writeHead(403, { "Content-Type": "application/json" });
+            res.end(
+              JSON.stringify({
+                error: "É obrigatório aceitar os Termos de Uso e Escopo Autorizado para alvos externos.",
+              })
+            );
+            return;
+          }
+
+          const config = options?.config ?? loadObsidianConfig();
+          if (isExternalTarget && target) {
+            const scope = validateTargetScope(target, config);
+            if (!scope.allowed) {
+              res.writeHead(403, { "Content-Type": "application/json" });
+              res.end(JSON.stringify({ error: scope.reason, errorCode: scope.errorCode }));
+              return;
+            }
+          }
+
+          const engines = Array.isArray(payload.engines)
+            ? (payload.engines.filter((e: unknown): e is string => typeof e === "string") as TaskEngineId[])
+            : undefined;
+
+          let task = createTask(
+            {
+              category,
+              target,
+              name: typeof payload.name === "string" ? payload.name : undefined,
+              goal: typeof payload.goal === "string" ? payload.goal : undefined,
+              engines,
+              secondaryUrl,
+              autoExpand: typeof payload.autoExpand === "boolean" ? payload.autoExpand : true,
+              requireApprovalForActive:
+                typeof payload.requireApprovalForActive === "boolean"
+                  ? payload.requireApprovalForActive
+                  : true,
+            },
+            { baseDir, config }
+          );
+
+          if (payload.runImmediately === true) {
+            task = await runTask(task.id, {
+              baseDir,
+              config,
+              autoApproveActive: payload.autoApproveActive === true,
+              engineExecutors: options?.engineExecutors,
+              onEvent: publishTaskEvent,
+            });
+          }
+
+          const explorationGraph = loadExplorationGraph(task.id, baseDir);
+          res.writeHead(201, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ task, explorationGraph }));
+        } catch (err: any) {
+          const msg = err?.message || "Erro ao criar tarefa.";
+          const status = /Scope|bloqueado|allowlist/i.test(msg) ? 403 : 400;
+          res.writeHead(status, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ error: msg }));
+        }
+        return;
+      }
+
+      // ==========================================
+      // API: /api/graph/* (Dijkstra, Chokepoints, What-If, Blast Radius)
+      // ==========================================
+      if (pathname === "/api/graph/analysis" && req.method === "GET") {
+        const rateCheck = checkRateLimit(clientIp, 60, 60000);
+        if (!rateCheck.allowed) {
+          res.writeHead(429, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ error: "Limite de requisições excedido." }));
+          return;
+        }
+        const taskIdFilter = parsedUrl.searchParams.get("taskId") || undefined;
+        const assetGraph = loadAssetGraph(baseDir);
+        const tasks = listTasks({ baseDir, includeArchived: false });
+        const model = buildRiskGraphFromWorkspace({ assetGraph, tasks, taskIdFilter });
+        const attackPaths = computeShortestAttackPaths(model, 5);
+        const chokepoints = computeChokepoints(model, attackPaths);
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ model, attackPaths, chokepoints }));
+        return;
+      }
+
+      if (pathname === "/api/graph/what-if" && req.method === "POST") {
+        const rateCheck = checkRateLimit(clientIp, 60, 60000);
+        if (!rateCheck.allowed) {
+          res.writeHead(429, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ error: "Limite de requisições excedido." }));
+          return;
+        }
+        try {
+          const payload = await readJsonBody(req);
+          const taskIdFilter = typeof payload.taskId === "string" ? payload.taskId : undefined;
+          const mitigateNodeIds = Array.isArray(payload.mitigateNodeIds)
+            ? payload.mitigateNodeIds.filter((x: unknown): x is string => typeof x === "string")
+            : [];
+          const model = buildRiskGraphFromWorkspace({
+            assetGraph: loadAssetGraph(baseDir),
+            tasks: listTasks({ baseDir, includeArchived: false }),
+            taskIdFilter,
+          });
+          const simulation = simulateWhatIf(model, mitigateNodeIds);
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ simulation }));
+        } catch (err: any) {
+          res.writeHead(400, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ error: err?.message || "Erro na simulação What-If." }));
+        }
+        return;
+      }
+
+      if (pathname === "/api/graph/blast-radius" && req.method === "POST") {
+        const rateCheck = checkRateLimit(clientIp, 60, 60000);
+        if (!rateCheck.allowed) {
+          res.writeHead(429, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ error: "Limite de requisições excedido." }));
+          return;
+        }
+        try {
+          const payload = await readJsonBody(req);
+          const taskIdFilter = typeof payload.taskId === "string" ? payload.taskId : undefined;
+          const nodeId = typeof payload.nodeId === "string" ? payload.nodeId : "internet";
+          const model = buildRiskGraphFromWorkspace({
+            assetGraph: loadAssetGraph(baseDir),
+            tasks: listTasks({ baseDir, includeArchived: false }),
+            taskIdFilter,
+          });
+          const blastRadius = computeBlastRadius(model, nodeId);
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ blastRadius }));
+        } catch (err: any) {
+          res.writeHead(400, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ error: err?.message || "Erro ao calcular Blast Radius." }));
+        }
+        return;
+      }
+
+      // ==========================================
+      // API: /api/logs (Trilha OCSF SHA-256)
+      // ==========================================
+      if (pathname === "/api/logs" && req.method === "GET") {
+        const rateCheck = checkRateLimit(clientIp, 60, 60000);
+        if (!rateCheck.allowed) {
+          res.writeHead(429, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ error: "Limite de requisições excedido." }));
+          return;
+        }
+        const limitRaw = parsedUrl.searchParams.get("limit");
+        const limit = limitRaw ? Math.min(200, Math.max(1, parseInt(limitRaw, 10) || 40)) : 40;
+        const verification = verifyAuditLogChain({ baseDir });
+        const events = readOcsfAuditEvents({ baseDir, limit });
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ verification, total: events.length, events }));
+        return;
+      }
+
+      // ==========================================
+      // API: /api/red-probe (Sondagem Red Team Direta LGPD-Safe)
+      // ==========================================
+      if (pathname === "/api/red-probe" && req.method === "POST") {
+        const rateCheck = checkRateLimit(clientIp, 15, 60000);
+        if (!rateCheck.allowed) {
+          res.writeHead(429, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ error: "Limite de requisições excedido." }));
+          return;
+        }
+        try {
+          const payload = await readJsonBody(req);
+          if (payload.acceptedTerms !== true) {
+            res.writeHead(403, { "Content-Type": "application/json" });
+            res.end(
+              JSON.stringify({
+                error: "Confirmação explícita de autorização (acceptedTerms) obrigatória pela LGPD & Lei 12.737/2012.",
+              })
+            );
+            return;
+          }
+          let targetUrl = typeof payload.url === "string" ? payload.url.trim() : "";
+          if (!targetUrl) {
+            res.writeHead(400, { "Content-Type": "application/json" });
+            res.end(JSON.stringify({ error: "Informe uma URL alvo válida." }));
+            return;
+          }
+          if (!targetUrl.startsWith("http://") && !targetUrl.startsWith("https://")) {
+            targetUrl = `https://${targetUrl}`;
+          }
+
+          const config = options?.config ?? loadObsidianConfig();
+          const scope = validateTargetScope(targetUrl, config);
+          if (!scope.allowed) {
+            res.writeHead(403, { "Content-Type": "application/json" });
+            res.end(JSON.stringify({ error: scope.reason, errorCode: scope.errorCode }));
+            return;
+          }
+
+          const probes = Array.isArray(payload.probes)
+            ? payload.probes.filter((p: unknown): p is string => typeof p === "string")
+            : ["api", "web", "rate"];
+          const probeOpts = {
+            config,
+            authorizedConfirmed: true,
+            legalBasis: (typeof payload.legalBasis === "string"
+              ? payload.legalBasis
+              : "OWNER_CONSENT") as LgpdLegalBasis,
+            baseDir,
+            fetchImpl: options?.fetchImpl,
+            authTokenA: typeof payload.authTokenA === "string" ? payload.authTokenA : undefined,
+            authTokenB: typeof payload.authTokenB === "string" ? payload.authTokenB : undefined,
+            burstCount: typeof payload.burstCount === "number" ? payload.burstCount : undefined,
+          };
+
+          const reports: RedProbeReport[] = [];
+          if (probes.includes("api") || probes.includes("api-probe")) {
+            reports.push(await runApiBoundaryProbe(targetUrl, probeOpts));
+          }
+          if (probes.includes("web") || probes.includes("web-probe")) {
+            reports.push(await runWebCanaryProbe(targetUrl, probeOpts));
+          }
+          if (probes.includes("rate") || probes.includes("rate-probe")) {
+            reports.push(await runRateLimitResilienceProbe(targetUrl, probeOpts));
+          }
+
+          const scorecard = buildPurpleTeamScorecard({ target: targetUrl, redReports: reports });
+          const sigmaBundleYaml = exportSigmaBundleYaml(scorecard.countermeasures);
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ reports, scorecard, sigmaBundleYaml }));
+        } catch (err: any) {
+          const msg = err?.message || "Erro na sondagem Red Team.";
+          const status = /SCOPE|AUTHORIZATION/i.test(msg) ? 403 : 400;
+          res.writeHead(status, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ error: msg }));
+        }
+        return;
+      }
+
+      // ==========================================
+      // API: /api/lab/* (Cyber-Lab Local 127.0.0.1 Controlado)
+      // ==========================================
+      if (pathname === "/api/lab/status" && req.method === "GET") {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            running: Boolean(activeLab),
+            url: activeLab?.url ?? null,
+            port: activeLab?.port ?? null,
+            hardened: activeLab?.instance.isHardened() ?? false,
+          })
+        );
+        return;
+      }
+
+      if (pathname === "/api/lab/start" && req.method === "POST") {
+        try {
+          const payload = await readJsonBody(req);
+          if (activeLab) {
+            res.writeHead(200, { "Content-Type": "application/json" });
+            res.end(
+              JSON.stringify({
+                running: true,
+                url: activeLab.url,
+                port: activeLab.port,
+                hardened: activeLab.instance.isHardened(),
+              })
+            );
+            return;
+          }
+
+          const instance = createControlledLabServer({ hardened: payload.hardened === true });
+          const desiredPort = payload.ephemeral === true ? 0 : Number(payload.port || 4040);
+
+          const listenLab = (portToTry: number): Promise<number> =>
+            new Promise((resolve, reject) => {
+              const onErr = (err: NodeJS.ErrnoException) => {
+                if (err.code === "EADDRINUSE" && portToTry !== 0) {
+                  resolve(listenLab(0));
+                } else {
+                  reject(err);
+                }
+              };
+              instance.server.once("error", onErr);
+              instance.server.listen(portToTry, "127.0.0.1", () => {
+                instance.server.removeListener("error", onErr);
+                const addr = instance.server.address() as { port: number };
+                resolve(addr.port);
+              });
+            });
+
+          const boundPort = await listenLab(desiredPort);
+          const url = `http://127.0.0.1:${boundPort}`;
+          activeLab = { instance, port: boundPort, url };
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(
+            JSON.stringify({
+              running: true,
+              url,
+              port: boundPort,
+              hardened: instance.isHardened(),
+            })
+          );
+        } catch (err: any) {
+          res.writeHead(500, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ error: err?.message || "Falha ao iniciar Cyber-Lab local." }));
+        }
+        return;
+      }
+
+      if (pathname === "/api/lab/mode" && req.method === "POST") {
+        if (!activeLab) {
+          res.writeHead(404, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ error: "Cyber-Lab local não está em execução." }));
+          return;
+        }
+        const payload = await readJsonBody(req);
+        activeLab.instance.setHardened(Boolean(payload.hardened));
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            running: true,
+            url: activeLab.url,
+            port: activeLab.port,
+            hardened: activeLab.instance.isHardened(),
+          })
+        );
+        return;
+      }
+
+      if (pathname === "/api/lab/stop" && req.method === "POST") {
+        if (activeLab) {
+          const toClose = activeLab.instance.server;
+          activeLab = null;
+          await new Promise<void>((resolve) => toClose.close(() => resolve()));
+        }
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ running: false, url: null, port: null, hardened: false }));
+        return;
+      }
+
+      // ==========================================
+      // API: /api/blue-rules (Gerador de Regras Blue Team)
+      // ==========================================
+      if (pathname === "/api/blue-rules" && req.method === "POST") {
+        const rateCheck = checkRateLimit(clientIp, 30, 60000);
+        if (!rateCheck.allowed) {
+          res.writeHead(429, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ error: "Limite de requisições excedido." }));
+          return;
+        }
+        try {
+          const payload = await readJsonBody(req);
+          const taskId = typeof payload.taskId === "string" ? payload.taskId : undefined;
+          const rawFindings = taskId
+            ? getTask(taskId, { baseDir })?.findings ?? []
+            : Array.isArray(payload.findings)
+              ? payload.findings
+              : [];
+          const countermeasures = rawFindings.map((f: any) =>
+            generateBlueCountermeasureForFinding({
+              category: String(f.category || "EDGE_HEADER"),
+              title: String(f.title || "Security Finding"),
+              severity: f.severity,
+              cwe: f.cwe,
+            })
+          );
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(
+            JSON.stringify({
+              total: countermeasures.length,
+              countermeasures,
+              sigmaBundleYaml: exportSigmaBundleYaml(countermeasures),
+            })
+          );
+        } catch (err: any) {
+          res.writeHead(400, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ error: err?.message || "Erro ao gerar regras Blue Team." }));
+        }
+        return;
+      }
+
+      // ==========================================
+      // API: /api/tasks/:id/* (Detalhes, Run, Approve, Retest, Pause, Archive, Purple, SSE)
+      // ==========================================
+      const taskRouteMatch = pathname.match(/^\/api\/tasks\/([a-zA-Z0-9_-]+)(?:\/(run|approve|retest|pause|archive|purple|stream))?$/);
+      if (taskRouteMatch) {
+        const taskId = taskRouteMatch[1];
+        const action = taskRouteMatch[2];
+        const config = options?.config ?? loadObsidianConfig();
+
+        if (action === "purple" && req.method === "GET") {
+          try {
+            const scorecard = getTaskPurpleScorecard(taskId, { baseDir });
+            res.writeHead(200, { "Content-Type": "application/json" });
+            res.end(
+              JSON.stringify({
+                scorecard,
+                sigmaBundleYaml: exportSigmaBundleYaml(scorecard.countermeasures),
+              })
+            );
+          } catch (err: any) {
+            res.writeHead(404, { "Content-Type": "application/json" });
+            res.end(JSON.stringify({ error: err?.message || "Tarefa não encontrada." }));
+          }
+          return;
+        }
+
+        if (!action && req.method === "GET") {
+          const task = getTask(taskId, { baseDir });
+          if (!task) {
+            res.writeHead(404, { "Content-Type": "application/json" });
+            res.end(JSON.stringify({ error: `Tarefa não encontrada: ${taskId}` }));
+            return;
+          }
+          const explorationGraph = loadExplorationGraph(taskId, baseDir);
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ task, explorationGraph }));
+          return;
+        }
+
+        if (action === "stream" && req.method === "GET") {
+          const task = getTask(taskId, { baseDir });
+          if (!task) {
+            res.writeHead(404, { "Content-Type": "application/json" });
+            res.end(JSON.stringify({ error: `Tarefa não encontrada: ${taskId}` }));
+            return;
+          }
+          res.writeHead(200, {
+            "Content-Type": "text/event-stream",
+            "Cache-Control": "no-cache",
+            Connection: "keep-alive",
+          });
+          res.write(`event: snapshot\ndata: ${JSON.stringify(task)}\n\n`);
+          let subs = taskSubscribers.get(taskId);
+          if (!subs) {
+            subs = new Set();
+            taskSubscribers.set(taskId, subs);
+          }
+          subs.add(res);
+          req.on("close", () => {
+            subs?.delete(res);
+            if (subs && subs.size === 0) taskSubscribers.delete(taskId);
+          });
+          return;
+        }
+
+        if (req.method === "POST") {
+          const rateCheck = checkRateLimit(clientIp, 30, 60000);
+          if (!rateCheck.allowed) {
+            res.writeHead(429, { "Content-Type": "application/json" });
+            res.end(JSON.stringify({ error: "Limite de requisições excedido." }));
+            return;
+          }
+          try {
+            const payload = await readJsonBody(req);
+            if (action === "run") {
+              const task = await runTask(taskId, {
+                baseDir,
+                config,
+                autoApproveActive: payload.autoApproveActive === true,
+                offline: payload.offline === true,
+                engineExecutors: options?.engineExecutors,
+                onEvent: publishTaskEvent,
+              });
+              const explorationGraph = loadExplorationGraph(taskId, baseDir);
+              res.writeHead(200, { "Content-Type": "application/json" });
+              res.end(JSON.stringify({ task, explorationGraph }));
+              return;
+            }
+            if (action === "approve") {
+              const stepIds = Array.isArray(payload.stepIds) ? payload.stepIds : "all";
+              let task = approveTaskSteps(taskId, stepIds, { baseDir });
+              if (payload.runAfter === true) {
+                task = await runTask(taskId, {
+                  baseDir,
+                  config,
+                  engineExecutors: options?.engineExecutors,
+                  onEvent: publishTaskEvent,
+                });
+              }
+              const explorationGraph = loadExplorationGraph(taskId, baseDir);
+              res.writeHead(200, { "Content-Type": "application/json" });
+              res.end(JSON.stringify({ task, explorationGraph }));
+              return;
+            }
+            if (action === "retest") {
+              const findingIds = Array.isArray(payload.findingIds) ? payload.findingIds : undefined;
+              const result = await retestTask(taskId, {
+                baseDir,
+                config,
+                findingIds,
+                offline: payload.offline === true,
+                engineExecutors: options?.engineExecutors,
+                onEvent: publishTaskEvent,
+              });
+              const explorationGraph = loadExplorationGraph(taskId, baseDir);
+              res.writeHead(200, { "Content-Type": "application/json" });
+              res.end(JSON.stringify({ ...result, explorationGraph }));
+              return;
+            }
+            if (action === "pause") {
+              const task = pauseTask(taskId, { baseDir });
+              res.writeHead(200, { "Content-Type": "application/json" });
+              res.end(JSON.stringify({ task }));
+              return;
+            }
+            if (action === "archive") {
+              const task = archiveTask(taskId, { baseDir });
+              res.writeHead(200, { "Content-Type": "application/json" });
+              res.end(JSON.stringify({ task }));
+              return;
+            }
+          } catch (err: any) {
+            const msg = err?.message || "Erro ao executar ação na tarefa.";
+            const status = /não encontrada/i.test(msg) ? 404 : 400;
+            res.writeHead(status, { "Content-Type": "application/json" });
+            res.end(JSON.stringify({ error: msg }));
+            return;
+          }
+        }
+      }
+
+      // ==========================================
+      // Servir Arquivos Estáticos da Pasta /public (ou HTML embutido via SEA)
+      // ==========================================
+      let filePath = path.join(publicDir, pathname === "/" ? "index.html" : pathname);
+
+      if (!filePath.startsWith(publicDir)) {
         res.writeHead(403);
         res.end("Acesso proibido.");
         return;
       }
 
       if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
-        filePath = path.join(PUBLIC_DIR, "index.html");
+        filePath = path.join(publicDir, "index.html");
+      }
+
+      if (!fs.existsSync(filePath) && embeddedHtml) {
+        res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+        res.end(embeddedHtml);
+        return;
       }
 
       const ext = path.extname(filePath).toLowerCase();
@@ -515,8 +1225,13 @@ export function createWebServer() {
       const contentType = mimeTypes[ext] || "application/octet-stream";
       fs.readFile(filePath, (err, content) => {
         if (err) {
-          res.writeHead(404);
-          res.end("Arquivo não encontrado.");
+          if (embeddedHtml) {
+            res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+            res.end(embeddedHtml);
+          } else {
+            res.writeHead(404);
+            res.end("Arquivo não encontrado.");
+          }
         } else {
           res.writeHead(200, { "Content-Type": contentType });
           res.end(content);
@@ -531,5 +1246,77 @@ export function createWebServer() {
     }
   });
 
+  server.on("close", () => {
+    if (activeLab) {
+      try {
+        activeLab.instance.server.close();
+      } catch {}
+      activeLab = null;
+    }
+  });
+
   return { server, port: PORT };
+}
+
+function openUrlInDefaultBrowser(url: string): void {
+  try {
+    if (process.platform === "win32") {
+      spawn("cmd", ["/c", "start", "", url], { detached: true, stdio: "ignore" }).unref();
+    } else if (process.platform === "darwin") {
+      spawn("open", [url], { detached: true, stdio: "ignore" }).unref();
+    } else {
+      spawn("xdg-open", [url], { detached: true, stdio: "ignore" }).unref();
+    }
+  } catch {
+    // Non-fatal if headless environment
+  }
+}
+
+/**
+ * Starts the ChimeraGuard local dashboard server (with automatic port fallback and optional browser launch).
+ */
+export async function startDashboardServer(options?: {
+  port?: number;
+  host?: string;
+  baseDir?: string;
+  openBrowser?: boolean;
+  embeddedIndexHtml?: string;
+}): Promise<{ server: http.Server; port: number; url: string }> {
+  const host = options?.host ?? "127.0.0.1";
+  const initialPort = options?.port ?? (Number(process.env.PORT) || 3333);
+
+  const tryListen = (port: number, attempt: number): Promise<{ server: http.Server; port: number; url: string }> =>
+    new Promise((resolve, reject) => {
+      const { server } = createWebServer({
+        baseDir: options?.baseDir,
+        embeddedIndexHtml: options?.embeddedIndexHtml,
+      });
+
+      const onError = (err: NodeJS.ErrnoException) => {
+        if (err.code === "EADDRINUSE" && attempt < 20) {
+          resolve(tryListen(port + 1, attempt + 1));
+        } else {
+          reject(err);
+        }
+      };
+
+      server.once("error", onError);
+      server.listen(port, host, () => {
+        server.removeListener("error", onError);
+        const url = `http://${host}:${port}`;
+        console.log("\n╔══════════════════════════════════════════════════════════════════════╗");
+        console.log("║    🛡️  CHIMERAGUARD // STANDALONE RED/BLUE OPS CONSOLE ONLINE!        ║");
+        console.log("╠══════════════════════════════════════════════════════════════════════╣");
+        console.log(`║    👉 Console URL: ${url.padEnd(48)}║`);
+        console.log("║    ⚖️  LGPD Privacy-by-Design & ScopeGuard Active                    ║");
+        console.log("║    🎯 Tabs: Scanner | Ops & Tasks | Purple Scorecard | CLI | Wiki    ║");
+        console.log("╚══════════════════════════════════════════════════════════════════════╝\n");
+        if (options?.openBrowser) {
+          openUrlInDefaultBrowser(url);
+        }
+        resolve({ server, port, url });
+      });
+    });
+
+  return tryListen(initialPort, 0);
 }

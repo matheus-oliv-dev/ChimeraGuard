@@ -14,6 +14,12 @@ Act, the UK Computer Misuse Act). The authors accept no liability for misuse.
 Use the `scope.allowlist` and `strictMode` settings in
 `chimeraguard.config.json` to restrict ChimeraGuard to your authorized perimeter.
 
+## LGPD Privacy-by-Design & Non-Destructive Red Team Policy
+
+- **Explicit Authorization Attestation:** External Red Team probes (`red-probe`, `api-probe`, `web-probe`, `rate-probe`) require explicit authorization confirmation (`--confirm-auth` / `authorizedConfirmed: true`) and ScopeGuard approval, recorded in the tamper-evident OCSF audit chain.
+- **Data Minimization (LGPD Art. 6º III & Art. 46):** All HTTP traffic previews and probe evidence are automatically scrubbed for personal data (CPF, CNPJ, email, phone, credit cards, Bearer/JWT tokens, and session cookies) before persistence.
+- **Strictly Non-Destructive Canaries:** Red Team probes use benign reflection/arithmetic/header canaries and hard-capped rate bursts (`<= 12` requests) — never destructive payloads, RCE, or DoS floods.
+
 ## Supported Versions
 
 | Version | Supported |

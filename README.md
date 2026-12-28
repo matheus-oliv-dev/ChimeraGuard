@@ -104,6 +104,23 @@ npx chimeraguard mcp
 
 # 📰 27. Latest Validated Vulnerability Feed (CISA KEV, GHSA, NVD 2.0, CISA RSS)
 npx chimeraguard feed --sync --validated --days=7
+
+# 🎯 28. Stateful Ops & Deterministic Security Tasks (Playbooks, Approvals & Retest)
+npx chimeraguard tasks create --category=web-edge --target=https://staging.yourdomain.com --run
+npx chimeraguard tasks approve <task-id> --run
+npx chimeraguard tasks retest <task-id>
+
+# 🕸️ 29. Shared Asset Graph & Deterministic Coverage Matrix
+npx chimeraguard assets --coverage
+
+# 🔴🔵 30. Purple Team Exercise (Non-Destructive Red Canaries + Blue Sigma/WAF Rules)
+npx chimeraguard red-probe https://staging.yourdomain.com --confirm-auth --legal-basis=OWNER_CONSENT
+npx chimeraguard blue-rules <task-id> --format=sigma --output=rules.yml
+
+# 🧪 31. Controlled Local Cyber-Lab & Standalone Executable
+npx chimeraguard lab-init --domains=yourdomain.com
+npx chimeraguard lab-target --port=4040
+npm run build:exe
 ```
 
 ---
@@ -137,7 +154,14 @@ npx chimeraguard feed --sync --validated --days=7
 | `sbom [path]` | Supply Chain SBOM | CycloneDX v1.5 / PURL / VEX | Generates CycloneDX v1.5 SBOM with Package URLs, SHA-512 hashes & embedded OSV vulnerabilities |
 | `adapters [path]` | Hybrid Orchestration | Semgrep / Trivy / Gitleaks / Nuclei | Detects & runs installed external security tools, normalizing findings into unified reports & SARIF |
 | `trust [path]` | Repo Quarantine | IDE / AI / MCP / Trojan Source | Inspects `.vscode/tasks.json`, `.cursorrules`/`CLAUDE.md`, `.mcp.json`, BiDi Unicode & scripts before running code |
-| `mcp` | AI Agent Protocol | MCP stdio (JSON-RPC 2.0) | Exposes 10 Scope-Guarded ChimeraGuard security tools directly to AI agents (Antigravity, Claude, Cursor, Copilot) |
+| `mcp` | AI Agent Protocol | MCP stdio (JSON-RPC 2.0) | Exposes 18 Scope-Guarded ChimeraGuard security tools directly to AI agents (Antigravity, Claude, Cursor, Copilot) |
+| `tasks <cmd>` | Stateful Ops Console | Deterministic Planner & Retest | Manages persistent missions (`create`, `run`, `approve`, `retest`, `pause`, `archive`) with human-in-the-loop gates & SHA-256 receipts |
+| `assets` | Dual Graph & Coverage | Asset Graph + Exploration Graph | Tracks discovered infrastructure, anchors, test coverage percentages & recommended next checks |
+| `red-probe <url>` | Red Team (LGPD Safe) | Non-Destructive Canaries | Tests CORS reflection, JWT `alg:none`, BOLA, XSS/SSTI/CRLF canaries & rate-limit resilience with explicit authorization & PII scrubbing |
+| `blue-rules <id>` | Blue Team / SIEM | Detection Engineering | Generates Sigma YAML, Cloudflare WAF, ModSecurity `SecRule`, Nginx hardening & Vitest regression tests |
+| `dashboard` | Standalone UI | Local HTTP + SSE Console | Launches the embedded Red/Blue/Purple & Ops dashboard on `127.0.0.1:3333` (default action when opening `chimeraguard.exe`) |
+| `lab-init` | Controlled Scope | Strict ScopeGuard Preset | Generates `chimeraguard.config.json` with `strictMode: true` for `localhost` and your own domains |
+| `lab-target` | Cyber-Lab Target | Local Practice Server | Starts a local `127.0.0.1` vulnerable/hardened practice server for safe Red & Blue Team exercises |
 | `mcp-lock [path]` | MCP Anti-Rug-Pull | SHA-256 Config Pinning | Pins and verifies MCP server configs in `.chimeraguard/mcp-lock.json` against unauthorized drift |
 | `logs` | Immutable Audit Log | OCSF + SHA-256 Hash Chain | Records CLI/MCP security activity in `.chimeraguard/audit-log.jsonl` and verifies tamper-evident hash chaining |
 | `feed` | Threat News Feed | CISA KEV / GHSA / NVD 2.0 / RSS | Aggregates latest vulnerability advisories with validation status, source health & ecosystem filters |

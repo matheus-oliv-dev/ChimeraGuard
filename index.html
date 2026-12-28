@@ -189,6 +189,13 @@
           <i class="fa-solid fa-radar mr-1"></i> SCANNER
         </button>
         <button 
+          onclick="switchView('ops')" 
+          id="navOpsBtn"
+          class="px-3.5 py-1.5 text-neutral-400 hover:text-white font-bold text-xs uppercase tracking-wider transition whitespace-nowrap flex items-center gap-1"
+        >
+          <i class="fa-solid fa-list-check mr-1"></i> OPS &amp; TASKS
+        </button>
+        <button 
           onclick="switchView('playground')" 
           id="navPlaygroundBtn"
           class="px-3.5 py-1.5 text-neutral-400 hover:text-white font-bold text-xs uppercase tracking-wider transition whitespace-nowrap"
@@ -1131,6 +1138,244 @@ jobs:
 
     </div>
 
+    <!-- ================================================================= -->
+    <!-- VIEW 6: OPS & TASKS CONSOLE (STATEFUL TASKS, COVERAGE, DUAL GRAPH)-->
+    <!-- ================================================================= -->
+    <div id="opsSection" class="hidden space-y-8">
+      <div class="border-b-2 border-monoblack-border pb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <span class="px-2 py-0.5 bg-white text-black font-mono font-black text-[10px] uppercase tracking-widest">DETERMINISTIC OPS CONSOLE</span>
+          <h2 class="text-2xl font-boxy font-black text-white uppercase tracking-wider mt-1">
+            MISSIONS, ASSETS &amp; RETEST LOOP
+          </h2>
+          <p class="text-xs font-mono text-neutral-400">
+            Stateful playbooks, rule-based planner, human-in-the-loop approval gates, Dual Graph &amp; SHA-256 evidence receipts.
+          </p>
+        </div>
+        <button type="button" onclick="loadOpsWorkspace()" class="px-4 py-2 bg-monoblack-900 border border-white text-white hover:bg-white hover:text-black font-mono font-bold text-xs uppercase transition">
+          <i class="fa-solid fa-rotate mr-1"></i> REFRESH WORKSPACE
+        </button>
+      </div>
+
+      <!-- Controlled Local Cyber-Lab Control Bar -->
+      <div class="brutal-card p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-l-4 border-white">
+        <div class="flex flex-wrap items-center gap-3 text-xs font-mono">
+          <span class="px-2 py-0.5 bg-white text-black font-black text-[10px] uppercase">CONTROLLED CYBER-LAB (127.0.0.1)</span>
+          <span id="opsLabStatusBadge" class="px-2 py-0.5 border border-monoblack-border text-neutral-400 text-[10px] font-bold uppercase">LAB OFFLINE</span>
+          <span id="opsLabUrlText" class="text-neutral-300"></span>
+        </div>
+        <div class="flex flex-wrap items-center gap-2 text-xs font-mono">
+          <button type="button" onclick="startLocalLab()" class="px-3 py-1.5 bg-white text-black font-black text-[11px] uppercase hover:bg-neutral-200">START LAB</button>
+          <button type="button" onclick="toggleLocalLabMode()" id="opsLabToggleBtn" class="px-3 py-1.5 bg-monoblack-900 border border-yellow-400 text-yellow-300 font-bold text-[11px] uppercase hidden">TOGGLE HARDENED</button>
+          <button type="button" onclick="useLocalLabAsTarget()" id="opsLabUseBtn" class="px-3 py-1.5 bg-monoblack-900 border border-cyan-400 text-cyan-300 font-bold text-[11px] uppercase hidden">USE LAB TARGET</button>
+          <button type="button" onclick="stopLocalLab()" id="opsLabStopBtn" class="px-3 py-1.5 bg-monoblack-900 border border-red-500 text-red-400 font-bold text-[11px] uppercase hidden">STOP LAB</button>
+        </div>
+      </div>
+
+      <!-- KPI Cards -->
+      <div class="grid grid-cols-2 lg:grid-cols-5 gap-4">
+        <div class="brutal-card p-4">
+          <div class="text-[10px] font-mono text-neutral-400 uppercase">TOTAL TASKS</div>
+          <div id="opsKpiTotalTasks" class="text-2xl font-cyber font-black text-white mt-1">0</div>
+        </div>
+        <div class="brutal-card p-4">
+          <div class="text-[10px] font-mono text-neutral-400 uppercase">WAITING APPROVAL</div>
+          <div id="opsKpiWaiting" class="text-2xl font-cyber font-black text-yellow-400 mt-1">0</div>
+        </div>
+        <div class="brutal-card p-4">
+          <div class="text-[10px] font-mono text-neutral-400 uppercase">DISCOVERED ASSETS</div>
+          <div id="opsKpiAssets" class="text-2xl font-cyber font-black text-white mt-1">0</div>
+        </div>
+        <div class="brutal-card p-4">
+          <div class="text-[10px] font-mono text-neutral-400 uppercase">COVERAGE MATRIX</div>
+          <div id="opsKpiCoverage" class="text-2xl font-cyber font-black text-green-400 mt-1">100%</div>
+        </div>
+        <div class="brutal-card p-4">
+          <div class="text-[10px] font-mono text-neutral-400 uppercase">OPEN / FIXED</div>
+          <div id="opsKpiFindings" class="text-2xl font-cyber font-black text-white mt-1">0 / 0</div>
+        </div>
+      </div>
+
+      <!-- Launch New Task Form -->
+      <div class="brutal-card p-6 space-y-4">
+        <div class="text-xs font-boxy font-black text-white uppercase tracking-wider border-b border-monoblack-border pb-2">
+          <i class="fa-solid fa-plus mr-1"></i> NEW DETERMINISTIC MISSION
+        </div>
+        <form onsubmit="createAndLaunchOpsTask(event)" class="grid grid-cols-1 md:grid-cols-12 gap-4">
+          <div class="md:col-span-3">
+            <label class="block text-[10px] font-mono text-neutral-400 uppercase mb-1">CATEGORY PLAYBOOK</label>
+            <select id="opsTaskCategory" class="w-full bg-black border-2 border-monoblack-borderBold text-white px-3 py-2 text-xs font-mono focus:border-white outline-none">
+              <option value="web-edge">web-edge (Edge, SSL, Tech, WAF, Vulns)</option>
+              <option value="purple-exercise">purple-exercise (Red + Blue + Scorecard + LGPD)</option>
+              <option value="red-team">red-team (API, Web Canaries, Rate-Limit)</option>
+              <option value="recon">recon (DNS, Subdomains, Origin, Tech, WAF)</option>
+              <option value="api-hardening">api-hardening (Edge, SSL, Methods, Redirects)</option>
+              <option value="code-sast">code-sast (Trust, Secrets, Polyglot, DB)</option>
+              <option value="supply-chain">supply-chain (Deps, SBOM, Infra)</option>
+              <option value="full-squad">full-squad (Trust, Squad, SBOM)</option>
+            </select>
+          </div>
+          <div class="md:col-span-4">
+            <label class="block text-[10px] font-mono text-neutral-400 uppercase mb-1">TARGET (URL / DOMAIN / PATH)</label>
+            <input id="opsTaskTarget" type="text" required placeholder="https://staging.example.com or ./" class="w-full bg-black border-2 border-monoblack-borderBold text-white px-3 py-2 text-xs font-mono focus:border-white outline-none" />
+          </div>
+          <div class="md:col-span-5">
+            <label class="block text-[10px] font-mono text-neutral-400 uppercase mb-1">MISSION GOAL (OPTIONAL)</label>
+            <input id="opsTaskGoal" type="text" placeholder="Map external surface & verify edge hardening" class="w-full bg-black border-2 border-monoblack-borderBold text-white px-3 py-2 text-xs font-mono focus:border-white outline-none" />
+          </div>
+          <div class="md:col-span-12 flex flex-wrap items-center justify-between gap-4 pt-2 border-t border-monoblack-border">
+            <div class="flex flex-wrap items-center gap-5 text-xs font-mono text-neutral-300">
+              <label class="flex items-center gap-2 cursor-pointer">
+                <input id="opsAutoExpand" type="checkbox" checked class="accent-white" />
+                <span>Auto-Expand Planner Rules</span>
+              </label>
+              <label class="flex items-center gap-2 cursor-pointer">
+                <input id="opsRequireApproval" type="checkbox" checked class="accent-white" />
+                <span>Human Approval for ACTIVE Checks</span>
+              </label>
+              <label class="flex items-center gap-2 cursor-pointer">
+                <input id="opsAcceptTerms" type="checkbox" class="accent-white" />
+                <span>Authorized Scope &amp; Terms</span>
+              </label>
+            </div>
+            <button id="opsLaunchBtn" type="submit" class="px-5 py-2.5 bg-white text-black hover:bg-neutral-200 font-boxy font-black text-xs uppercase tracking-wider">
+              <i class="fa-solid fa-play mr-1"></i> CREATE &amp; LAUNCH TASK
+            </button>
+          </div>
+        </form>
+        <div id="opsErrorBox" class="hidden p-3 border border-red-500 bg-red-950/30 text-red-300 text-xs font-mono"></div>
+      </div>
+
+      <!-- Sub-navigation Tabs -->
+      <div class="flex flex-wrap items-center gap-2 border-b border-monoblack-border pb-3">
+        <button type="button" id="opsSubBtn_tasks" onclick="switchOpsSubTab('tasks')" class="px-4 py-2 bg-white text-black font-mono font-black text-xs uppercase">TASKS</button>
+        <button type="button" id="opsSubBtn_findings" onclick="switchOpsSubTab('findings')" class="px-4 py-2 bg-monoblack-900 text-neutral-400 hover:text-white border border-monoblack-border font-mono font-bold text-xs uppercase">FINDINGS &amp; RETEST</button>
+        <button type="button" id="opsSubBtn_assets" onclick="switchOpsSubTab('assets')" class="px-4 py-2 bg-monoblack-900 text-neutral-400 hover:text-white border border-monoblack-border font-mono font-bold text-xs uppercase">ASSETS &amp; COVERAGE</button>
+        <button type="button" id="opsSubBtn_graph" onclick="switchOpsSubTab('graph')" class="px-4 py-2 bg-monoblack-900 text-neutral-400 hover:text-white border border-monoblack-border font-mono font-bold text-xs uppercase">2D ATTACK GRAPH &amp; WHAT-IF</button>
+        <button type="button" id="opsSubBtn_purple" onclick="switchOpsSubTab('purple')" class="px-4 py-2 bg-monoblack-900 text-neutral-400 hover:text-white border border-monoblack-border font-mono font-bold text-xs uppercase">PURPLE SCORECARD &amp; BLUE RULES</button>
+        <button type="button" id="opsSubBtn_redprobe" onclick="switchOpsSubTab('redprobe')" class="px-4 py-2 bg-monoblack-900 text-neutral-400 hover:text-white border border-monoblack-border font-mono font-bold text-xs uppercase">DIRECT RED PROBE</button>
+        <button type="button" id="opsSubBtn_logs" onclick="switchOpsSubTab('logs')" class="px-4 py-2 bg-monoblack-900 text-neutral-400 hover:text-white border border-monoblack-border font-mono font-bold text-xs uppercase">OCSF AUDIT TRAIL</button>
+      </div>
+
+      <!-- SUB-VIEW: TASKS -->
+      <div id="opsSub_tasks" class="space-y-4">
+        <div class="flex flex-wrap items-center gap-2 text-xs font-mono">
+          <span class="text-neutral-400 uppercase mr-2">STATUS FILTER:</span>
+          <button type="button" onclick="setOpsStatusFilter('ALL')" class="px-2.5 py-1 bg-monoblack-900 border border-monoblack-border text-white hover:border-white">ALL</button>
+          <button type="button" onclick="setOpsStatusFilter('running')" class="px-2.5 py-1 bg-monoblack-900 border border-monoblack-border text-neutral-300 hover:border-white">RUNNING</button>
+          <button type="button" onclick="setOpsStatusFilter('waiting_approval')" class="px-2.5 py-1 bg-monoblack-900 border border-monoblack-border text-yellow-300 hover:border-white">WAITING_APPROVAL</button>
+          <button type="button" onclick="setOpsStatusFilter('completed')" class="px-2.5 py-1 bg-monoblack-900 border border-monoblack-border text-green-300 hover:border-white">COMPLETED</button>
+          <button type="button" onclick="setOpsStatusFilter('archived')" class="px-2.5 py-1 bg-monoblack-900 border border-monoblack-border text-neutral-400 hover:border-white">ARCHIVED</button>
+        </div>
+        <div id="opsTasksList" class="space-y-4"></div>
+      </div>
+
+      <!-- SUB-VIEW: FINDINGS & RETEST -->
+      <div id="opsSub_findings" class="hidden space-y-4">
+        <div id="opsFindingsList" class="space-y-3"></div>
+      </div>
+
+      <!-- SUB-VIEW: ASSETS & COVERAGE -->
+      <div id="opsSub_assets" class="hidden space-y-6">
+        <div id="opsAssetsTable" class="space-y-3"></div>
+        <div class="brutal-card p-5 space-y-3">
+          <div class="text-xs font-boxy font-black text-white uppercase">RECOMMENDED NEXT CHECKS</div>
+          <div id="opsRecommendedChecks" class="space-y-2 text-xs font-mono"></div>
+        </div>
+      </div>
+
+      <!-- SUB-VIEW: 2D ATTACK GRAPH, CHOKEPOINTS, WHAT-IF & BLAST RADIUS -->
+      <div id="opsSub_graph" class="hidden space-y-4">
+        <div class="brutal-card p-5 space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-monoblack-border pb-2">
+            <div>
+              <span class="text-xs font-boxy font-black text-white uppercase">2D LAYERED KILL-CHAIN GRAPH (DIJKSTRA + 5D RISK)</span>
+              <span id="opsGraphRiskBadge" class="ml-2 px-2 py-0.5 bg-white text-black text-[10px] font-mono font-black">SCORE 0 (A+)</span>
+            </div>
+            <span id="opsGraphTaskLabel" class="text-xs font-mono text-neutral-400">Workspace Global · Click any node for Blast Radius</span>
+          </div>
+          <div id="opsSvgGraphContainer" class="w-full overflow-x-auto bg-black border border-monoblack-border p-3 min-h-[260px]"></div>
+          <div class="grid grid-cols-1 lg:grid-cols-3 gap-4 text-xs font-mono">
+            <div class="p-3 bg-black border border-monoblack-border space-y-2">
+              <div class="text-white font-bold uppercase">SHORTEST ATTACK PATHS (DIJKSTRA)</div>
+              <div id="opsAttackPathsList" class="space-y-2 text-neutral-300">No active attack paths.</div>
+            </div>
+            <div class="p-3 bg-black border border-monoblack-border space-y-2">
+              <div class="text-white font-bold uppercase">CHOKEPOINTS &amp; WHAT-IF SIMULATOR</div>
+              <div id="opsChokepointsList" class="space-y-2 text-neutral-300">No exposed chokepoints.</div>
+              <div id="opsWhatIfResult" class="hidden p-2 border border-cyan-500 bg-cyan-950/20 text-cyan-200 mt-2"></div>
+            </div>
+            <div class="p-3 bg-black border border-monoblack-border space-y-2">
+              <div class="text-white font-bold uppercase">BLAST RADIUS (BFS)</div>
+              <div id="opsBlastRadiusBox" class="text-neutral-400">Click a node in the SVG graph to inspect downstream reachability.</div>
+            </div>
+          </div>
+          <div id="opsDualGraphView" class="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs font-mono"></div>
+        </div>
+      </div>
+
+      <!-- SUB-VIEW: DIRECT RED PROBE (LGPD-SAFE) -->
+      <div id="opsSub_redprobe" class="hidden space-y-4">
+        <div class="brutal-card p-5 space-y-4">
+          <div class="border-b border-monoblack-border pb-2 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <span class="text-xs font-boxy font-black text-white uppercase">DIRECT RED TEAM CANARY PROBER (LGPD-SAFE)</span>
+              <span class="ml-2 px-2 py-0.5 bg-red-500/20 border border-red-500 text-red-300 text-[10px] font-mono">NON-DESTRUCTIVE · PII SCRUBBED</span>
+            </div>
+          </div>
+          <form onsubmit="runDirectRedProbe(event)" class="grid grid-cols-1 md:grid-cols-12 gap-4 text-xs font-mono">
+            <div class="md:col-span-6">
+              <label class="block text-[10px] text-neutral-400 uppercase mb-1">AUTHORIZED TARGET URL</label>
+              <input id="redProbeUrl" type="text" required placeholder="http://127.0.0.1:4040/search?requireAuth=1" class="w-full bg-black border-2 border-monoblack-borderBold text-white px-3 py-2 focus:border-white outline-none" />
+            </div>
+            <div class="md:col-span-4">
+              <label class="block text-[10px] text-neutral-400 uppercase mb-1">LGPD LEGAL BASIS</label>
+              <select id="redProbeLegalBasis" class="w-full bg-black border-2 border-monoblack-borderBold text-white px-3 py-2 focus:border-white outline-none">
+                <option value="LEGITIMATE_INTEREST_SELF_AUDIT">LEGITIMATE_INTEREST_SELF_AUDIT</option>
+                <option value="OWNER_CONSENT">OWNER_CONSENT</option>
+                <option value="CONTRACTUAL_PENTEST">CONTRACTUAL_PENTEST</option>
+              </select>
+            </div>
+            <div class="md:col-span-2 flex items-end">
+              <button id="redProbeSubmitBtn" type="submit" class="w-full py-2.5 bg-white text-black font-boxy font-black uppercase hover:bg-neutral-200">RUN PROBE</button>
+            </div>
+            <div class="md:col-span-12 flex flex-wrap items-center gap-5 pt-2 border-t border-monoblack-border">
+              <label class="flex items-center gap-2"><input id="rpChkApi" type="checkbox" checked class="accent-white" /><span>api-probe (CORS, JWT, BOLA, OpenAPI)</span></label>
+              <label class="flex items-center gap-2"><input id="rpChkWeb" type="checkbox" checked class="accent-white" /><span>web-probe (XSS, SSTI, CRLF, Host)</span></label>
+              <label class="flex items-center gap-2"><input id="rpChkRate" type="checkbox" checked class="accent-white" /><span>rate-probe (Burst &le; 12)</span></label>
+              <label class="flex items-center gap-2 text-yellow-300"><input id="rpAcceptTerms" type="checkbox" class="accent-white" /><span>I confirm explicit authorization (LGPD &amp; Lei 12.737/2012)</span></label>
+            </div>
+          </form>
+          <div id="redProbeResultBox" class="hidden space-y-3 text-xs font-mono"></div>
+        </div>
+      </div>
+
+      <!-- SUB-VIEW: OCSF AUDIT TRAIL -->
+      <div id="opsSub_logs" class="hidden space-y-4">
+        <div class="brutal-card p-5 space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-monoblack-border pb-2">
+            <span class="text-xs font-boxy font-black text-white uppercase">IMMUTABLE OCSF AUDIT TRAIL (SHA-256 HASH CHAIN)</span>
+            <span id="opsLogsChainStatus" class="px-2 py-0.5 bg-green-500/20 border border-green-500 text-green-300 text-[10px] font-mono">VERIFYING...</span>
+          </div>
+          <div id="opsLogsList" class="space-y-2 text-xs font-mono max-h-[420px] overflow-y-auto"></div>
+        </div>
+      </div>
+
+      <!-- SUB-VIEW: PURPLE SCORECARD & BLUE RULES -->
+      <div id="opsSub_purple" class="hidden space-y-4">
+        <div class="brutal-card p-5 space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-monoblack-border pb-2">
+            <div>
+              <span class="text-xs font-boxy font-black text-white uppercase">PURPLE TEAM SCORECARD &amp; BLUE TEAM RULES</span>
+              <span class="ml-2 px-2 py-0.5 bg-green-500/20 border border-green-500 text-green-300 text-[10px] font-mono">LGPD PII SCRUBBING ACTIVE · NON-DESTRUCTIVE</span>
+            </div>
+            <button type="button" onclick="copyPurpleSigmaYaml()" class="px-3 py-1 bg-white text-black font-mono font-black text-[11px] uppercase">COPY SIGMA YAML</button>
+          </div>
+          <div id="opsPurpleScorecardView" class="space-y-4 text-xs font-mono text-neutral-300">Select or run a task to inspect Purple Scorecard &amp; Blue Team countermeasures.</div>
+        </div>
+      </div>
+    </div>
+
   </main>
 
   <!-- ================================================================= -->
@@ -1282,6 +1527,7 @@ jobs:
     function switchView(viewName) {
       const views = {
         scanner: { sec: document.getElementById('scannerSection'), btn: document.getElementById('navScannerBtn') },
+        ops: { sec: document.getElementById('opsSection'), btn: document.getElementById('navOpsBtn') },
         playground: { sec: document.getElementById('playgroundSection'), btn: document.getElementById('navPlaygroundBtn') },
         dns: { sec: document.getElementById('dnsSection'), btn: document.getElementById('navDnsBtn') },
         cli: { sec: document.getElementById('cliSection'), btn: document.getElementById('navCliBtn') },
@@ -1302,6 +1548,7 @@ jobs:
       if (viewName === 'wiki' && rawKnowledgeItems.length === 0) loadKnowledgeBase();
       if (viewName === 'playground') buildCspPreview();
       if (viewName === 'cli') selectCliCommand('audit');
+      if (viewName === 'ops') loadOpsWorkspace();
     }
 
     // =================================================================
@@ -2478,6 +2725,645 @@ jobs:
         copyText.innerText = "COPY PATCH";
       }, 2000);
     }
+
+    // =================================================================
+    // OPS & TASKS CONSOLE LOGIC
+    // =================================================================
+    let opsWorkspaceData = null;
+    let opsStatusFilter = 'ALL';
+    let opsSelectedTaskId = null;
+    let opsEventSource = null;
+
+    function sanitizeTaskId(id) {
+      return String(id || '').replace(/[^a-zA-Z0-9_-]/g, '');
+    }
+
+    function showOpsError(msg) {
+      const box = document.getElementById('opsErrorBox');
+      if (!box) return;
+      if (!msg) {
+        box.classList.add('hidden');
+        box.textContent = '';
+      } else {
+        box.textContent = msg;
+        box.classList.remove('hidden');
+      }
+    }
+
+    async function loadOpsWorkspace() {
+      try {
+        showOpsError('');
+        const res = await fetch('/api/workspace');
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Failed to load workspace');
+        opsWorkspaceData = data;
+        renderOpsWorkspace();
+        refreshLocalLabStatus();
+      } catch (err) {
+        showOpsError(err.message);
+      }
+    }
+
+    function setOpsStatusFilter(status) {
+      opsStatusFilter = status;
+      renderOpsTasks();
+    }
+
+    function switchOpsSubTab(tabName) {
+      const tabs = ['tasks', 'findings', 'assets', 'graph', 'purple', 'redprobe', 'logs'];
+      for (const t of tabs) {
+        const panel = document.getElementById('opsSub_' + t);
+        const btn = document.getElementById('opsSubBtn_' + t);
+        if (!panel || !btn) continue;
+        if (t === tabName) {
+          panel.classList.remove('hidden');
+          btn.className = 'px-4 py-2 bg-white text-black font-mono font-black text-xs uppercase';
+        } else {
+          panel.classList.add('hidden');
+          btn.className = 'px-4 py-2 bg-monoblack-900 text-neutral-400 hover:text-white border border-monoblack-border font-mono font-bold text-xs uppercase';
+        }
+      }
+      if (tabName === 'graph') {
+        loadOpsRiskGraph(opsSelectedTaskId);
+        if (opsSelectedTaskId) loadOpsTaskGraph(opsSelectedTaskId);
+      }
+      if (tabName === 'purple') {
+        const targetTask = opsSelectedTaskId || (opsWorkspaceData && opsWorkspaceData.tasks && opsWorkspaceData.tasks[0] && opsWorkspaceData.tasks[0].id);
+        if (targetTask) loadOpsPurpleScorecard(targetTask);
+      }
+      if (tabName === 'logs') {
+        loadOpsAuditLogs();
+      }
+    }
+
+    function renderOpsWorkspace() {
+      if (!opsWorkspaceData) return;
+      const st = opsWorkspaceData.stats || {};
+      document.getElementById('opsKpiTotalTasks').textContent = String(st.totalTasks ?? 0);
+      document.getElementById('opsKpiWaiting').textContent = String(st.waitingApprovalTasks ?? 0);
+      document.getElementById('opsKpiAssets').textContent = String(st.totalAssets ?? 0);
+      document.getElementById('opsKpiCoverage').textContent = String(st.overallCoveragePercent ?? 100) + '%';
+      document.getElementById('opsKpiFindings').textContent = (st.openFindings ?? 0) + ' / ' + (st.fixedFindings ?? 0);
+      renderOpsTasks();
+      renderOpsFindings();
+      renderOpsAssets();
+    }
+
+    function renderOpsTasks() {
+      const container = document.getElementById('opsTasksList');
+      if (!container || !opsWorkspaceData) return;
+      const tasks = (opsWorkspaceData.tasks || []).filter((t) => {
+        if (opsStatusFilter === 'ALL') return t.status !== 'archived';
+        return t.status === opsStatusFilter;
+      });
+      if (tasks.length === 0) {
+        container.innerHTML = '<div class="brutal-card p-6 text-xs font-mono text-neutral-400">No tasks matching this filter.</div>';
+        return;
+      }
+      container.innerHTML = tasks.map((t) => {
+        const safeId = sanitizeTaskId(t.id);
+        const pct = t.progress ? t.progress.percent : 0;
+        const comp = t.progress ? t.progress.completed : 0;
+        const tot = t.progress ? t.progress.total : 0;
+        const stepsHtml = (t.steps || []).map((s) => `
+          <div class="flex items-center justify-between py-1 border-b border-monoblack-border/60 text-[11px] font-mono">
+            <div>
+              <span class="px-1.5 py-0.5 bg-monoblack-900 border border-monoblack-border text-white uppercase">${escapeHtml(s.engineId)}</span>
+              <span class="ml-1 px-1.5 py-0.5 ${s.riskLevel === 'ACTIVE' ? 'bg-yellow-500 text-black' : 'bg-neutral-800 text-neutral-300'} text-[10px] font-bold">${escapeHtml(s.riskLevel)}</span>
+              <span class="ml-2 text-neutral-300">${escapeHtml(s.target)}</span>
+              ${s.spawnedByStepId ? '<span class="ml-2 text-cyan-400">[PLANNER]</span>' : ''}
+            </div>
+            <div class="text-neutral-400">${escapeHtml(s.status)} (${s.findingsCount || 0})</div>
+          </div>
+        `).join('');
+        return `
+          <div class="brutal-card p-5 space-y-4">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-monoblack-border pb-3">
+              <div>
+                <div class="flex items-center gap-2 flex-wrap">
+                  <span class="text-xs font-mono text-neutral-400">${escapeHtml(safeId)}</span>
+                  <span class="px-2 py-0.5 bg-white text-black text-[10px] font-mono font-black uppercase">${escapeHtml(t.category)}</span>
+                  <span class="px-2 py-0.5 border border-white text-white text-[10px] font-mono font-bold uppercase">${escapeHtml(t.status)}</span>
+                  <span class="px-2 py-0.5 bg-neutral-800 text-white text-[10px] font-mono font-bold">GRADE ${escapeHtml(t.securityGrade)}</span>
+                </div>
+                <div class="text-base font-boxy font-black text-white mt-1">${escapeHtml(t.name)}</div>
+                <div class="text-xs font-mono text-neutral-400">${escapeHtml(t.goal)}</div>
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <button type="button" data-ops-action="run" data-task-id="${safeId}" class="px-3 py-1.5 bg-white text-black font-mono font-black text-[11px] uppercase">RUN</button>
+                ${t.status === 'waiting_approval' ? `<button type="button" data-ops-action="approve" data-task-id="${safeId}" class="px-3 py-1.5 bg-yellow-400 text-black font-mono font-black text-[11px] uppercase">APPROVE ACTIVE</button>` : ''}
+                <button type="button" data-ops-action="retest" data-task-id="${safeId}" class="px-3 py-1.5 bg-monoblack-900 border border-white text-white font-mono font-bold text-[11px] uppercase">RETEST</button>
+                <button type="button" data-ops-action="graph" data-task-id="${safeId}" class="px-3 py-1.5 bg-monoblack-900 border border-monoblack-border text-neutral-300 font-mono font-bold text-[11px] uppercase">GRAPH</button>
+                <button type="button" data-ops-action="archive" data-task-id="${safeId}" class="px-3 py-1.5 bg-monoblack-900 border border-monoblack-border text-neutral-400 font-mono font-bold text-[11px] uppercase">ARCHIVE</button>
+              </div>
+            </div>
+            <div class="space-y-1">
+              <div class="flex justify-between text-[11px] font-mono text-neutral-400">
+                <span>PROGRESS (${comp}/${tot})</span>
+                <span>${pct}%</span>
+              </div>
+              <div class="w-full h-2 bg-monoblack-900 border border-monoblack-border">
+                <div class="h-full bg-white" style="width:${pct}%"></div>
+              </div>
+            </div>
+            <div class="space-y-1">${stepsHtml}</div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function renderOpsFindings() {
+      const container = document.getElementById('opsFindingsList');
+      if (!container || !opsWorkspaceData) return;
+      const rows = [];
+      for (const t of opsWorkspaceData.tasks || []) {
+        for (const f of t.findings || []) {
+          rows.push({ taskId: t.id, f });
+        }
+      }
+      if (rows.length === 0) {
+        container.innerHTML = '<div class="brutal-card p-6 text-xs font-mono text-neutral-400">No findings recorded yet.</div>';
+        return;
+      }
+      container.innerHTML = rows.map(({ taskId, f }) => `
+        <div class="brutal-card p-4 space-y-2">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <span class="px-2 py-0.5 bg-white text-black text-[10px] font-mono font-black uppercase">${escapeHtml(f.severity)}</span>
+              <span class="px-2 py-0.5 border border-monoblack-border text-xs font-mono ${f.verificationStatus === 'FIXED' ? 'text-green-400' : 'text-yellow-300'}">${escapeHtml(f.verificationStatus)}</span>
+              <span class="text-sm font-boxy font-bold text-white">${escapeHtml(f.title)}</span>
+            </div>
+            <button type="button" data-ops-action="retest" data-task-id="${sanitizeTaskId(taskId)}" class="px-3 py-1 bg-monoblack-900 border border-white text-white text-[10px] font-mono uppercase">RETEST</button>
+          </div>
+          <div class="text-xs font-mono text-neutral-400">Target: ${escapeHtml(f.target)} | Engine: ${escapeHtml(f.engineId)}</div>
+          <div class="text-[11px] font-mono text-neutral-300 bg-black p-2 border border-monoblack-border">${escapeHtml(f.evidence)}</div>
+          <div class="text-[10px] font-mono text-neutral-500">Receipt SHA-256: ${escapeHtml(f.receipt?.evidenceSha256 || '')}</div>
+        </div>
+      `).join('');
+    }
+
+    function renderOpsAssets() {
+      const table = document.getElementById('opsAssetsTable');
+      const recs = document.getElementById('opsRecommendedChecks');
+      if (!table || !recs || !opsWorkspaceData) return;
+      const cov = opsWorkspaceData.coverage || { rows: [], recommendedNextChecks: [] };
+      table.innerHTML = cov.rows.length === 0
+        ? '<div class="brutal-card p-6 text-xs font-mono text-neutral-400">No assets discovered yet.</div>'
+        : cov.rows.map((r) => `
+          <div class="brutal-card p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs font-mono">
+            <div>
+              <span class="px-2 py-0.5 bg-white text-black font-black text-[10px] uppercase">${escapeHtml(r.assetType)}</span>
+              <span class="ml-2 text-white font-bold">${escapeHtml(r.label)}</span>
+              <div class="text-neutral-400 mt-1">Completed: ${escapeHtml((r.completedChecks || []).join(', ') || 'none')} | Missing: ${escapeHtml((r.missingChecks || []).join(', ') || 'none')}</div>
+            </div>
+            <div class="text-right">
+              <div class="text-white font-black">${r.coveragePercent}%</div>
+              <div class="text-neutral-400">${r.findingsCount} findings</div>
+            </div>
+          </div>
+        `).join('');
+      recs.innerHTML = (cov.recommendedNextChecks || []).length === 0
+        ? '<div class="text-neutral-400">All applicable checks covered.</div>'
+        : cov.recommendedNextChecks.map((rc) => `
+          <div class="p-2 border border-monoblack-border bg-black flex items-center justify-between">
+            <span><strong class="text-white">${escapeHtml(rc.engineId)}</strong> on ${escapeHtml(rc.target)}</span>
+            <span class="text-neutral-400">${escapeHtml(rc.reason)}</span>
+          </div>
+        `).join('');
+    }
+
+    async function loadOpsTaskGraph(taskId) {
+      const safeId = sanitizeTaskId(taskId);
+      if (!safeId) return;
+      opsSelectedTaskId = safeId;
+      document.getElementById('opsGraphTaskLabel').textContent = 'Task: ' + safeId;
+      const view = document.getElementById('opsDualGraphView');
+      const res = await fetch('/api/tasks/' + safeId);
+      const data = await res.json();
+      const exp = data.explorationGraph || { nodes: [], edges: [], anchors: [] };
+      const ag = (opsWorkspaceData && opsWorkspaceData.assetGraph) || { nodes: [], edges: [] };
+      view.innerHTML = `
+        <div class="p-3 bg-black border border-monoblack-border space-y-2">
+          <div class="text-white font-bold uppercase">SHARED ASSET GRAPH (${ag.nodes.length} nodes)</div>
+          ${(ag.nodes || []).map((n) => `<div class="text-neutral-300">[${escapeHtml(n.type)}] ${escapeHtml(n.label)}</div>`).join('')}
+        </div>
+        <div class="p-3 bg-black border border-monoblack-border space-y-2">
+          <div class="text-white font-bold uppercase">EXPLORATION GRAPH (${exp.nodes.length} nodes, ${exp.anchors.length} anchors)</div>
+          ${(exp.nodes || []).map((n) => `<div class="text-neutral-300">[${escapeHtml(n.type)}:${escapeHtml(n.status)}] ${escapeHtml(n.label)}</div>`).join('')}
+        </div>
+      `;
+    }
+
+    let currentPurpleSigmaYaml = '';
+
+    async function loadOpsPurpleScorecard(taskId) {
+      const safeId = sanitizeTaskId(taskId);
+      const view = document.getElementById('opsPurpleScorecardView');
+      if (!safeId || !view) return;
+      opsSelectedTaskId = safeId;
+      const res = await fetch('/api/tasks/' + safeId + '/purple');
+      const data = await res.json();
+      if (!res.ok) {
+        view.textContent = data.error || 'Failed to load Purple Scorecard.';
+        return;
+      }
+      const sc = data.scorecard || {};
+      currentPurpleSigmaYaml = data.sigmaBundleYaml || '';
+      const mitreBadges = (sc.mitreCoverage || []).map((m) => `
+        <span class="px-2 py-0.5 border border-monoblack-border bg-black text-[11px]">${escapeHtml(m.technique)}: <strong>${escapeHtml(m.status)}</strong> (${m.vectorsCount})</span>
+      `).join('');
+      const rulesHtml = (sc.countermeasures || []).map((cm) => `
+        <div class="p-3 bg-black border border-monoblack-border space-y-2">
+          <div class="flex items-center justify-between">
+            <strong class="text-white">${escapeHtml(cm.findingTitle)}</strong>
+            <span class="text-[10px] text-neutral-400">${escapeHtml(cm.mitreTechnique)} | ${escapeHtml(cm.lgpdMapping)}</span>
+          </div>
+          <div class="text-[11px] text-cyan-300">Cloudflare WAF: ${escapeHtml(cm.cloudflareWafExpr)}</div>
+          <div class="text-[11px] text-yellow-300">ModSecurity: ${escapeHtml(cm.modSecurityRule)}</div>
+          <pre class="p-2 bg-monoblack-950 border border-monoblack-border overflow-x-auto text-[11px] text-green-300">${escapeHtml(cm.sigmaRuleYaml)}</pre>
+        </div>
+      `).join('') || '<div class="text-neutral-400">No exposed findings requiring new Blue Team rules.</div>';
+
+      view.innerHTML = `
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div class="p-3 bg-black border border-monoblack-border"><div class="text-[10px] text-neutral-400">DEFENSE SCORE</div><div class="text-xl font-black text-white">${sc.blueDefenseScore ?? 100}% (${escapeHtml(sc.grade || 'A+')})</div></div>
+          <div class="p-3 bg-black border border-monoblack-border"><div class="text-[10px] text-neutral-400">BLOCKED</div><div class="text-xl font-black text-green-400">${sc.blockedCount ?? 0}</div></div>
+          <div class="p-3 bg-black border border-monoblack-border"><div class="text-[10px] text-neutral-400">EXPOSED</div><div class="text-xl font-black text-red-400">${sc.exposedCount ?? 0}</div></div>
+          <div class="p-3 bg-black border border-monoblack-border"><div class="text-[10px] text-neutral-400">HARDENED</div><div class="text-xl font-black text-cyan-400">${sc.hardenedCount ?? 0}</div></div>
+        </div>
+        <div class="flex flex-wrap gap-2">${mitreBadges}</div>
+        <div class="space-y-3">${rulesHtml}</div>
+      `;
+    }
+
+    function copyPurpleSigmaYaml() {
+      if (!currentPurpleSigmaYaml) return;
+      navigator.clipboard.writeText(currentPurpleSigmaYaml);
+    }
+
+    // =================================================================
+    // 2D SVG KILL-CHAIN GRAPH, WHAT-IF, BLAST RADIUS, LAB & AUDIT LOGS
+    // =================================================================
+    let currentLabState = { running: false, url: null, hardened: false };
+
+    function renderLocalLabState(st) {
+      currentLabState = st || { running: false, url: null, hardened: false };
+      const badge = document.getElementById('opsLabStatusBadge');
+      const urlText = document.getElementById('opsLabUrlText');
+      const toggleBtn = document.getElementById('opsLabToggleBtn');
+      const useBtn = document.getElementById('opsLabUseBtn');
+      const stopBtn = document.getElementById('opsLabStopBtn');
+      if (!badge || !urlText) return;
+      if (currentLabState.running) {
+        badge.textContent = currentLabState.hardened ? 'HARDENED (BLUE)' : 'VULNERABLE (RED PRACTICE)';
+        badge.className = currentLabState.hardened
+          ? 'px-2 py-0.5 bg-green-500/20 border border-green-500 text-green-300 text-[10px] font-bold uppercase'
+          : 'px-2 py-0.5 bg-yellow-500/20 border border-yellow-400 text-yellow-300 text-[10px] font-bold uppercase';
+        urlText.textContent = currentLabState.url || '';
+        toggleBtn?.classList.remove('hidden');
+        useBtn?.classList.remove('hidden');
+        stopBtn?.classList.remove('hidden');
+      } else {
+        badge.textContent = 'LAB OFFLINE';
+        badge.className = 'px-2 py-0.5 border border-monoblack-border text-neutral-400 text-[10px] font-bold uppercase';
+        urlText.textContent = '';
+        toggleBtn?.classList.add('hidden');
+        useBtn?.classList.add('hidden');
+        stopBtn?.classList.add('hidden');
+      }
+    }
+
+    async function refreshLocalLabStatus() {
+      try {
+        const res = await fetch('/api/lab/status');
+        if (res.ok) renderLocalLabState(await res.json());
+      } catch {}
+    }
+
+    async function startLocalLab() {
+      const res = await fetch('/api/lab/start', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+      if (res.ok) renderLocalLabState(await res.json());
+    }
+
+    async function toggleLocalLabMode() {
+      const res = await fetch('/api/lab/mode', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ hardened: !currentLabState.hardened }),
+      });
+      if (res.ok) renderLocalLabState(await res.json());
+    }
+
+    async function stopLocalLab() {
+      const res = await fetch('/api/lab/stop', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+      if (res.ok) renderLocalLabState(await res.json());
+    }
+
+    function useLocalLabAsTarget() {
+      if (!currentLabState.url) return;
+      const t1 = document.getElementById('opsTaskTarget');
+      const t2 = document.getElementById('redProbeUrl');
+      if (t1) t1.value = currentLabState.url + '/search?requireAuth=1';
+      if (t2) t2.value = currentLabState.url + '/search?requireAuth=1';
+    }
+
+    async function loadOpsRiskGraph(taskId) {
+      const query = taskId ? '?taskId=' + encodeURIComponent(sanitizeTaskId(taskId)) : '';
+      const res = await fetch('/api/graph/analysis' + query);
+      if (!res.ok) return;
+      const data = await res.json();
+      const model = data.model || { nodes: [], edges: [], overallRiskScore: 0, grade: 'A+' };
+      const paths = data.attackPaths || [];
+      const chokes = data.chokepoints || [];
+
+      const badge = document.getElementById('opsGraphRiskBadge');
+      if (badge) badge.textContent = 'SCORE ' + model.overallRiskScore + ' (' + model.grade + ')';
+
+      render2DSvgGraph(model, paths);
+
+      const pathsEl = document.getElementById('opsAttackPathsList');
+      if (pathsEl) {
+        pathsEl.innerHTML = paths.length === 0
+          ? '<div class="text-green-400">No active high-probability attack paths.</div>'
+          : paths.map((p) => `
+            <div class="p-2 border border-monoblack-border bg-monoblack-950">
+              <div class="text-white font-bold">#${p.rank} -> ${escapeHtml(p.targetLabel)} (${Math.round(p.compositeProbability * 100)}%)</div>
+              <div class="text-[11px] text-neutral-400">${escapeHtml(p.nodeIds.join(' -> '))}</div>
+            </div>
+          `).join('');
+      }
+
+      const chokesEl = document.getElementById('opsChokepointsList');
+      if (chokesEl) {
+        chokesEl.innerHTML = chokes.length === 0
+          ? '<div class="text-neutral-400">No exposed chokepoints.</div>'
+          : chokes.map((c) => `
+            <label class="flex items-start gap-2 p-2 border border-monoblack-border bg-monoblack-950 cursor-pointer">
+              <input type="checkbox" class="ops-whatif-chk accent-white mt-0.5" value="${escapeHtml(c.nodeId)}" />
+              <span>
+                <strong class="text-white">${escapeHtml(c.label)}</strong>
+                <div class="text-[11px] text-cyan-300">ROI: -${c.roiRiskReductionPercent}% risk | ${c.pathsCovered} path(s)</div>
+              </span>
+            </label>
+          `).join('');
+      }
+    }
+
+    function render2DSvgGraph(model, paths) {
+      const container = document.getElementById('opsSvgGraphContainer');
+      if (!container) return;
+      const nodes = model.nodes || [];
+      const edges = model.edges || [];
+      if (nodes.length === 0) {
+        container.innerHTML = '<div class="text-xs font-mono text-neutral-400">No graph nodes yet.</div>';
+        return;
+      }
+
+      const critEdges = new Set((paths[0] && paths[0].edgeIds) || []);
+      const layers = [[], [], [], []];
+      for (const n of nodes) {
+        const l = Math.min(3, Math.max(0, Number(n.layer) || 0));
+        layers[l].push(n);
+      }
+
+      const colX = [70, 290, 560, 840];
+      const maxRows = Math.max(1, ...layers.map((l) => l.length));
+      const svgHeight = Math.max(240, maxRows * 68 + 50);
+      const pos = new Map();
+
+      layers.forEach((col, layerIdx) => {
+        const stepY = svgHeight / (col.length + 1);
+        col.forEach((n, idx) => {
+          pos.set(n.id, { x: colX[layerIdx], y: Math.round(stepY * (idx + 1)) });
+        });
+      });
+
+      const edgesSvg = edges.map((e) => {
+        const p1 = pos.get(e.fromId);
+        const p2 = pos.get(e.toId);
+        if (!p1 || !p2) return '';
+        const isCrit = critEdges.has(e.id);
+        const stroke = isCrit ? '#ef4444' : e.relation === 'BLOCKED_BY' ? '#22c55e' : '#525252';
+        const sw = isCrit ? 2.5 : 1.2;
+        const midX = Math.round((p1.x + p2.x) / 2);
+        return `<path d="M ${p1.x + 65} ${p1.y} C ${midX} ${p1.y}, ${midX} ${p2.y}, ${p2.x - 65} ${p2.y}" fill="none" stroke="${stroke}" stroke-width="${sw}" />`;
+      }).join('');
+
+      const nodesSvg = nodes.map((n) => {
+        const p = pos.get(n.id);
+        if (!p) return '';
+        const fill = n.status === 'EXPOSED' ? '#7f1d1d' : n.status === 'BLOCKED' || n.status === 'HARDENED' ? '#14532d' : n.status === 'CROWN_JEWEL' ? '#1e3a8a' : '#171717';
+        const border = n.status === 'EXPOSED' ? '#ef4444' : n.status === 'BLOCKED' || n.status === 'HARDENED' ? '#22c55e' : n.status === 'CROWN_JEWEL' ? '#60a5fa' : '#ffffff';
+        const shortLabel = escapeHtml(String(n.label || '').slice(0, 22));
+        return `
+          <g class="cursor-pointer" data-graph-node-id="${escapeHtml(n.id)}">
+            <rect x="${p.x - 65}" y="${p.y - 18}" width="130" height="36" fill="${fill}" stroke="${border}" stroke-width="1.5" />
+            <text x="${p.x}" y="${p.y + 4}" text-anchor="middle" fill="#ffffff" font-size="10" font-family="monospace">${shortLabel}</text>
+          </g>
+        `;
+      }).join('');
+
+      container.innerHTML = `<svg viewBox="0 0 960 ${svgHeight}" class="w-full min-w-[760px]" role="img" aria-label="2D Kill Chain Graph">${edgesSvg}${nodesSvg}</svg>`;
+    }
+
+    document.addEventListener('change', async (ev) => {
+      if (!ev.target || !ev.target.classList || !ev.target.classList.contains('ops-whatif-chk')) return;
+      const checked = Array.from(document.querySelectorAll('.ops-whatif-chk:checked')).map((el) => el.value);
+      const box = document.getElementById('opsWhatIfResult');
+      if (!box) return;
+      if (checked.length === 0) {
+        box.classList.add('hidden');
+        return;
+      }
+      const res = await fetch('/api/graph/what-if', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ taskId: opsSelectedTaskId || undefined, mitigateNodeIds: checked }),
+      });
+      if (!res.ok) return;
+      const { simulation: s } = await res.json();
+      box.classList.remove('hidden');
+      box.innerHTML = `<strong>WHAT-IF SIMULATION:</strong> Score ${s.beforeRiskScore} (${escapeHtml(s.beforeGrade)}) &rarr; <strong>${s.afterRiskScore} (${escapeHtml(s.afterGrade)})</strong> | Eliminated ${s.pathsEliminatedCount} attack path(s).`;
+    });
+
+    document.addEventListener('click', async (ev) => {
+      const nodeEl = ev.target && ev.target.closest ? ev.target.closest('[data-graph-node-id]') : null;
+      if (!nodeEl) return;
+      const nodeId = nodeEl.getAttribute('data-graph-node-id');
+      if (!nodeId) return;
+      const res = await fetch('/api/graph/blast-radius', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ taskId: opsSelectedTaskId || undefined, nodeId }),
+      });
+      if (!res.ok) return;
+      const { blastRadius: b } = await res.json();
+      const box = document.getElementById('opsBlastRadiusBox');
+      if (box) {
+        box.innerHTML = `
+          <div class="text-white font-bold">${escapeHtml(b.startLabel)}</div>
+          <div>Blast Score: <strong class="text-red-400">${b.blastScore}/100</strong> (Depth ${b.maxDepth})</div>
+          <div>Reachable Nodes: ${b.reachableNodeIds.length}</div>
+          <div>Impacts: ${escapeHtml((b.affectedImpacts || []).join(', ') || 'None')}</div>
+        `;
+      }
+    });
+
+    async function runDirectRedProbe(event) {
+      event.preventDefault();
+      const btn = document.getElementById('redProbeSubmitBtn');
+      const box = document.getElementById('redProbeResultBox');
+      btn.disabled = true;
+      box.classList.remove('hidden');
+      box.textContent = 'Running LGPD-safe Red Team probes...';
+      try {
+        const probes = [];
+        if (document.getElementById('rpChkApi').checked) probes.push('api');
+        if (document.getElementById('rpChkWeb').checked) probes.push('web');
+        if (document.getElementById('rpChkRate').checked) probes.push('rate');
+        const res = await fetch('/api/red-probe', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            url: document.getElementById('redProbeUrl').value.trim(),
+            legalBasis: document.getElementById('redProbeLegalBasis').value,
+            acceptedTerms: document.getElementById('rpAcceptTerms').checked,
+            probes,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Probe failed');
+        const sc = data.scorecard || {};
+        const itemsHtml = (data.reports || []).flatMap((r) => r.findings || []).map((f) => `
+          <div class="p-2 border border-monoblack-border bg-black flex items-center justify-between gap-2">
+            <div>
+              <span class="px-1.5 py-0.5 ${f.purpleVerdict === 'EXPOSED' ? 'bg-red-600 text-white' : 'bg-green-600 text-white'} text-[10px] font-bold">${escapeHtml(f.purpleVerdict)}</span>
+              <strong class="ml-2 text-white">${escapeHtml(f.vector)}</strong>: ${escapeHtml(f.title)}
+            </div>
+            <span class="text-neutral-400">${escapeHtml(f.mitreTechnique)}</span>
+          </div>
+        `).join('');
+        box.innerHTML = `
+          <div class="p-3 bg-black border border-white text-white font-bold">PURPLE DEFENSE SCORE: ${sc.blueDefenseScore ?? 100}% (${escapeHtml(sc.grade || 'A+')}) | BLOCKED: ${sc.blockedCount ?? 0} | EXPOSED: ${sc.exposedCount ?? 0}</div>
+          <div class="space-y-2">${itemsHtml}</div>
+          ${data.sigmaBundleYaml ? `<pre class="p-3 bg-black border border-monoblack-border overflow-x-auto text-[11px] text-green-300">${escapeHtml(data.sigmaBundleYaml)}</pre>` : ''}
+        `;
+      } catch (err) {
+        box.innerHTML = `<div class="p-3 border border-red-500 text-red-300">${escapeHtml(err.message)}</div>`;
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    async function loadOpsAuditLogs() {
+      const statusEl = document.getElementById('opsLogsChainStatus');
+      const listEl = document.getElementById('opsLogsList');
+      if (!statusEl || !listEl) return;
+      const res = await fetch('/api/logs?limit=40');
+      if (!res.ok) return;
+      const data = await res.json();
+      const v = data.verification || {};
+      statusEl.textContent = v.valid
+        ? `SHA-256 CHAIN VERIFIED (${v.totalEntries || 0} entries)`
+        : `CHAIN BROKEN AT LINE ${v.brokenAtLine || '?'}`;
+      statusEl.className = v.valid
+        ? 'px-2 py-0.5 bg-green-500/20 border border-green-500 text-green-300 text-[10px] font-mono'
+        : 'px-2 py-0.5 bg-red-500/20 border border-red-500 text-red-300 text-[10px] font-mono';
+      const events = data.events || [];
+      listEl.innerHTML = events.length === 0
+        ? '<div class="text-neutral-400">No OCSF events recorded yet.</div>'
+        : events.slice().reverse().map((ev) => `
+          <div class="p-2 bg-black border border-monoblack-border flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+            <div>
+              <span class="text-neutral-500">${escapeHtml(ev.time_dt)}</span>
+              <span class="ml-2 px-1.5 py-0.5 bg-monoblack-900 border border-monoblack-border text-white">${escapeHtml(ev.activity_name)}</span>
+              <span class="ml-2 text-neutral-300">${escapeHtml(ev.message)}</span>
+            </div>
+            <span class="text-[10px] text-neutral-500">${escapeHtml((ev.entry_hash || '').slice(0, 16))}...</span>
+          </div>
+        `).join('');
+    }
+
+    function connectOpsStream(taskId) {
+      if (opsEventSource) {
+        opsEventSource.close();
+        opsEventSource = null;
+      }
+      if (typeof EventSource === 'undefined') return;
+      opsEventSource = new EventSource('/api/tasks/' + sanitizeTaskId(taskId) + '/stream');
+      opsEventSource.addEventListener('progress', () => {
+        loadOpsWorkspace();
+      });
+    }
+
+    async function createAndLaunchOpsTask(event) {
+      event.preventDefault();
+      showOpsError('');
+      const btn = document.getElementById('opsLaunchBtn');
+      btn.disabled = true;
+      try {
+        const category = document.getElementById('opsTaskCategory').value;
+        const target = document.getElementById('opsTaskTarget').value.trim();
+        const goal = document.getElementById('opsTaskGoal').value.trim();
+        const autoExpand = document.getElementById('opsAutoExpand').checked;
+        const requireApprovalForActive = document.getElementById('opsRequireApproval').checked;
+        const acceptedTerms = document.getElementById('opsAcceptTerms').checked;
+
+        const res = await fetch('/api/tasks', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            category,
+            target,
+            goal: goal || undefined,
+            autoExpand,
+            requireApprovalForActive,
+            acceptedTerms,
+            runImmediately: true,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Failed to create task');
+        if (data.task && data.task.id) {
+          opsSelectedTaskId = data.task.id;
+          connectOpsStream(data.task.id);
+        }
+        await loadOpsWorkspace();
+      } catch (err) {
+        showOpsError(err.message);
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    document.addEventListener('click', async (ev) => {
+      const btn = ev.target && ev.target.closest ? ev.target.closest('[data-ops-action]') : null;
+      if (!btn) return;
+      const action = btn.getAttribute('data-ops-action');
+      const taskId = sanitizeTaskId(btn.getAttribute('data-task-id'));
+      if (!taskId) return;
+      try {
+        showOpsError('');
+        if (action === 'graph') {
+          opsSelectedTaskId = taskId;
+          switchOpsSubTab('graph');
+          return;
+        }
+        if (action === 'run') {
+          connectOpsStream(taskId);
+          await fetch('/api/tasks/' + taskId + '/run', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+        } else if (action === 'approve') {
+          await fetch('/api/tasks/' + taskId + '/approve', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ runAfter: true }) });
+        } else if (action === 'retest') {
+          await fetch('/api/tasks/' + taskId + '/retest', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+        } else if (action === 'archive') {
+          await fetch('/api/tasks/' + taskId + '/archive', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+        }
+        await loadOpsWorkspace();
+      } catch (err) {
+        showOpsError(err.message);
+      }
+    });
   </script>
 </body>
 </html>

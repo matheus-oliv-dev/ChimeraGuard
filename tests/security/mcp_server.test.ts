@@ -43,10 +43,15 @@ describe("🤖 ChimeraGuard Native MCP Server (stdio JSON-RPC 2.0)", () => {
 
     const listRes = await handleMcpMessage({ jsonrpc: "2.0", id: 3, method: "tools/list" });
     const tools = (listRes?.result as { tools: typeof CHIMERA_MCP_TOOLS }).tools;
-    expect(tools).toHaveLength(10);
+    expect(tools).toHaveLength(18);
     expect(tools.map((t) => t.name)).toContain("chimera_trust_check");
     expect(tools.map((t) => t.name)).toContain("chimera_squad_audit");
     expect(tools.map((t) => t.name)).toContain("chimera_threat_feed");
+    expect(tools.map((t) => t.name)).toContain("chimera_task_create");
+    expect(tools.map((t) => t.name)).toContain("chimera_workspace_graph");
+    expect(tools.map((t) => t.name)).toContain("chimera_red_probe");
+    expect(tools.map((t) => t.name)).toContain("chimera_blue_rules");
+    expect(tools.map((t) => t.name)).toContain("chimera_purple_scorecard");
   });
 
   it("executa tools locais (chimera_trust_check, chimera_infra_audit, chimera_sbom_generate) via tools/call", async () => {
@@ -139,5 +144,178 @@ describe("🤖 ChimeraGuard Native MCP Server (stdio JSON-RPC 2.0)", () => {
       method: "unknown/method",
     });
     expect(unknownMethod?.error?.code).toBe(-32601);
+  });
+
+  it("executa ciclo Ops/Tasks via MCP (create, list, run com aprovação, retest e workspace_graph)", async () => {
+    const dir = createTempDir();
+    let vulnPresent = true;
+    const mockExecutors = {
+      audit: async () => ({
+        summary: vulnPresent ? "HSTS missing" : "HSTS OK",
+        findings: vulnPresent
+          ? [
+              {
+                severity: "MEDIUM" as const,
+                category: "EDGE_HEADER",
+                title: "HSTS missing",
+                evidence: "No HSTS",
+                remediation: "Enable HSTS",
+              },
+            ]
+          : [],
+      }),
+      methods: async () => ({
+        summary: "Methods OK",
+        findings: [],
+      }),
+    };
+
+    const createRes = await handleMcpMessage(
+      {
+        jsonrpc: "2.0",
+        id: 30,
+        method: "tools/call",
+        params: {
+          name: "chimera_task_create",
+          arguments: {
+            category: "custom",
+            target: "https://mcp-target.example.com",
+            engines: ["audit", "methods"],
+            autoExpand: false,
+            requireApprovalForActive: true,
+            autoRun: true,
+          },
+        },
+      },
+      { workspaceDir: dir, taskEngineExecutors: mockExecutors, enableAuditLog: false }
+    );
+    const createdTask = JSON.parse(
+      (createRes?.result as { content: Array<{ text: string }> }).content[0].text
+    );
+    expect(createdTask.status).toBe("waiting_approval");
+
+    const listRes = await handleMcpMessage(
+      {
+        jsonrpc: "2.0",
+        id: 31,
+        method: "tools/call",
+        params: { name: "chimera_task_list", arguments: {} },
+      },
+      { workspaceDir: dir }
+    );
+    const listData = JSON.parse(
+      (listRes?.result as { content: Array<{ text: string }> }).content[0].text
+    );
+    expect(listData.total).toBe(1);
+
+    const runRes = await handleMcpMessage(
+      {
+        jsonrpc: "2.0",
+        id: 32,
+        method: "tools/call",
+        params: {
+          name: "chimera_task_run",
+          arguments: { taskId: createdTask.id, approveActiveSteps: true },
+        },
+      },
+      { workspaceDir: dir, taskEngineExecutors: mockExecutors, enableAuditLog: false }
+    );
+    const completedTask = JSON.parse(
+      (runRes?.result as { content: Array<{ text: string }> }).content[0].text
+    );
+    expect(completedTask.status).toBe("completed");
+
+    vulnPresent = false;
+    const retestRes = await handleMcpMessage(
+      {
+        jsonrpc: "2.0",
+        id: 33,
+        method: "tools/call",
+        params: { name: "chimera_task_retest", arguments: { taskId: createdTask.id } },
+      },
+      { workspaceDir: dir, taskEngineExecutors: mockExecutors, enableAuditLog: false }
+    );
+    const retestData = JSON.parse(
+      (retestRes?.result as { content: Array<{ text: string }> }).content[0].text
+    );
+    expect(retestData.report.fixedCount).toBe(1);
+
+    const graphRes = await handleMcpMessage(
+      {
+        jsonrpc: "2.0",
+        id: 34,
+        method: "tools/call",
+        params: { name: "chimera_workspace_graph", arguments: {} },
+      },
+      { workspaceDir: dir }
+    );
+    const graphData = JSON.parse(
+      (graphRes?.result as { content: Array<{ text: string }> }).content[0].text
+    );
+    expect(graphData.assetGraph.nodes.length).toBeGreaterThanOrEqual(1);
+    expect(graphData.explorationGraphsCount).toBe(1);
+    expect(graphData.coverage.totalAssets).toBeGreaterThanOrEqual(1);
+
+    const redRes = await handleMcpMessage(
+      {
+        jsonrpc: "2.0",
+        id: 35,
+        method: "tools/call",
+        params: {
+          name: "chimera_red_probe",
+          arguments: {
+            url: "https://mcp-target.example.com",
+            probes: ["rate"],
+            authorizedConfirmed: true,
+            burstCount: 3,
+          },
+        },
+      },
+      {
+        workspaceDir: dir,
+        enableAuditLog: false,
+        fetchImpl: (async () =>
+          new Response("ok", { status: 429, headers: { "retry-after": "10" } })) as typeof fetch,
+      }
+    );
+    const redData = JSON.parse(
+      (redRes?.result as { content: Array<{ text: string }> }).content[0].text
+    );
+    expect(redData.scorecard.blockedCount).toBe(1);
+
+    const blueRes = await handleMcpMessage(
+      {
+        jsonrpc: "2.0",
+        id: 36,
+        method: "tools/call",
+        params: {
+          name: "chimera_blue_rules",
+          arguments: { taskId: createdTask.id },
+        },
+      },
+      { workspaceDir: dir }
+    );
+    const blueData = JSON.parse(
+      (blueRes?.result as { content: Array<{ text: string }> }).content[0].text
+    );
+    expect(blueData.total).toBe(1);
+    expect(blueData.sigmaBundleYaml).toContain("ChimeraGuard");
+
+    const purpleRes = await handleMcpMessage(
+      {
+        jsonrpc: "2.0",
+        id: 37,
+        method: "tools/call",
+        params: {
+          name: "chimera_purple_scorecard",
+          arguments: { taskId: createdTask.id },
+        },
+      },
+      { workspaceDir: dir }
+    );
+    const purpleData = JSON.parse(
+      (purpleRes?.result as { content: Array<{ text: string }> }).content[0].text
+    );
+    expect(purpleData.scorecard.hardenedCount).toBe(1);
   });
 });

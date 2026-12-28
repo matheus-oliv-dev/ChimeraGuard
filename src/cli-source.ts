@@ -2,6 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { auditUniversalEndpoint } from "./scanner/universal-web-scanner.ts";
+import { startDashboardServer } from "./server/web-server.ts";
 import {
   auditDomainDnsSecurity,
   scanDirectoryForSecrets,
@@ -50,17 +51,55 @@ import {
   detectPlatformInfo,
   getMcpClientConfigPaths,
   resolveExecutable,
+  createTask,
+  listTasks,
+  getTask,
+  runTask,
+  approveTaskSteps,
+  pauseTask,
+  archiveTask,
+  retestTask,
+  loadAssetGraph,
+  listExplorationGraphs,
+  computeCoverageMatrix,
+  queryAssetContext,
+  TASK_PLAYBOOKS,
+  runApiBoundaryProbe,
+  runWebCanaryProbe,
+  runRateLimitResilienceProbe,
+  generateBlueCountermeasureForFinding,
+  buildPurpleTeamScorecard,
+  exportSigmaBundleYaml,
+  getTaskPurpleScorecard,
+  generateControlledLabConfig,
+  createControlledLabServer,
   type DependencyAuditReport,
   type SquadAgentId,
   type ExternalToolName,
   type FeedSourceId,
   type SourceTrustTier,
+  type TaskCategory,
+  type TaskEngineId,
+  type TaskStatus,
+  type LgpdLegalBasis,
+  type RedProbeReport,
 } from "./lib/security/index.ts";
 import { runPolyglotAudit } from "./agents/polyglot/engine.ts";
 
+function isRunningInSea(): boolean {
+  try {
+    const proc = process as unknown as {
+      getBuiltinModule?: (id: string) => { isSea?: () => boolean };
+    };
+    return proc.getBuiltinModule?.("node:sea")?.isSea?.() === true;
+  } catch {
+    return false;
+  }
+}
+
 const CLI_VERSION = "2.0.0";
 const args = process.argv.slice(2);
-const command = args[0] || "help";
+const command = args[0] || (isRunningInSea() ? "dashboard" : "help");
 
 const USE_COLOR = detectPlatformInfo().supportsColor;
 
@@ -2123,10 +2162,447 @@ function printHelp() {
 
   ${ANSI.bold}chimeraguard init-config${ANSI.reset}           Gera o template de configuração de escopo e IA
 
+  ${ANSI.bold}chimeraguard tasks <subcomando>${ANSI.reset}    Orquestrador stateful de tarefas (create, list, show, run, approve, retest, pause, archive)
+    Opções:
+      --category=<tipo>           recon | web-edge | api-hardening | code-sast | supply-chain | full-squad | red-team | purple-exercise | custom
+      --target=<alvo>             URL, domínio, IP ou diretório alvo
+      --engines=<lista>           Engines explícitas separadas por vírgula (ex: audit,ssl,waf)
+      --auto-approve / --no-expand Aprova etapas ativas / desativa expansão determinística de regras
+      --run / --json              Executa imediatamente ao criar / saída em JSON
+
+  ${ANSI.bold}chimeraguard red-probe <url>${ANSI.reset}      Sondagem Red Team não-destrutiva (api, web, rate) sob LGPD & ScopeGuard
+    Opções:
+      --probes=<lista>            api,web,rate (padrão: api,web,rate)
+      --confirm-auth              Confirmação explícita de autorização para alvos externos
+      --legal-basis=<base>        OWNER_CONSENT | CONTRACTUAL_PENTEST | LEGITIMATE_INTEREST_SELF_AUDIT
+      --burst=<3-12> --json       Tamanho da rajada rate-probe (máx 12) / saída em JSON
+
+  ${ANSI.bold}chimeraguard blue-rules <taskId>${ANSI.reset}  Gera regras Blue Team (Sigma YAML, Cloudflare WAF, ModSecurity, Nginx) + Purple Scorecard
+    Opções:
+      --format=<sigma|json>       Formato de saída (padrão: sigma)
+      --output=<arquivo>          Salva bundle Sigma/JSON em arquivo
+
+  ${ANSI.bold}chimeraguard dashboard${ANSI.reset}             Inicia o Console Web local Red/Blue/Purple (padrão ao abrir o .exe)
+    Opções:
+      --port=<N> --host=<addr>    Porta e host local (padrão: 127.0.0.1:3333)
+      --no-open                   Não abre o navegador automaticamente
+
+  ${ANSI.bold}chimeraguard lab-init${ANSI.reset}              Gera chimeraguard.config.json com strictMode=true para seus domínios
+    Opções:
+      --domains=<a.com,b.com>     Domínios próprios autorizados além de localhost/127.0.0.1
+
+  ${ANSI.bold}chimeraguard lab-target${ANSI.reset}            Sobe alvo de treino local (127.0.0.1) com modo vulnerável/hardened
+    Opções:
+      --port=<N> --hardened       Porta local (padrão: 4040) / inicia em modo Blue Team hardened
+
+  ${ANSI.bold}chimeraguard assets${ANSI.reset}                Exibe o Grafo de Ativos compartilhado e Matriz de Cobertura
+    Opções:
+      --coverage                  Destaca matriz de cobertura e próximos checks recomendados
+      --asset=<id>                Consulta contexto bidirecional de um ativo específico
+      --json                      Saída em JSON
+
   ${ANSI.bold}chimeraguard doctor${ANSI.reset}                Diagnóstico multi-plataforma (OS, Node, Git, ferramentas & caminhos MCP)
 
   ${ANSI.bold}chimeraguard help${ANSI.reset}                  Exibe este menu de ajuda
 `);
+}
+
+async function runTasks() {
+  const sub = (args[1] || "list").toLowerCase();
+  const isJson = args.includes("--json");
+  const getFlag = (prefix: string): string | undefined => {
+    const found = args.find((a) => a.startsWith(prefix));
+    return found ? found.slice(prefix.length) : undefined;
+  };
+
+  if (sub === "--help" || sub === "-h" || sub === "help") {
+    if (!isJson) printBanner();
+    console.log(`Uso: chimeraguard tasks <create|list|show|run|approve|retest|pause|archive> [opções]
+  create   --category=<${Object.keys(TASK_PLAYBOOKS).join("|")}|custom> --target=<alvo> [--name=...] [--goal=...] [--engines=a,b] [--url=...] [--run] [--auto-approve] [--no-expand]
+  list     [--status=<status>] [--all]
+  show     <taskId>
+  run      <taskId> [--auto-approve] [--offline]
+  approve  <taskId> [--step=<stepId>|all] [--run]
+  retest   <taskId> [--finding=<findingId>] [--offline]
+  pause    <taskId>
+  archive  <taskId>
+`);
+    return;
+  }
+
+  try {
+    if (sub === "create") {
+      const category = (getFlag("--category=") || "web-edge") as TaskCategory;
+      const target = getFlag("--target=") || args[2];
+      if (!target || target.startsWith("--")) {
+        console.error(`${ANSI.red}❌ Informe --target=<url|dominio|pasta>.${ANSI.reset}`);
+        process.exit(1);
+      }
+      const enginesRaw = getFlag("--engines=");
+      const engines = enginesRaw
+        ? (enginesRaw.split(",").map((s) => s.trim()).filter(Boolean) as TaskEngineId[])
+        : undefined;
+      const autoApproveActive = args.includes("--auto-approve");
+      const task = createTask({
+        category,
+        target,
+        name: getFlag("--name="),
+        goal: getFlag("--goal="),
+        engines,
+        secondaryUrl: getFlag("--url="),
+        autoExpand: !args.includes("--no-expand"),
+        requireApprovalForActive: !autoApproveActive,
+      });
+
+      const finalTask = args.includes("--run")
+        ? await runTask(task.id, {
+            autoApproveActive,
+            offline: args.includes("--offline"),
+          })
+        : task;
+
+      if (isJson) {
+        console.log(JSON.stringify(finalTask, null, 2));
+      } else {
+        printBanner();
+        console.log(`${ANSI.green}✅ Tarefa criada:${ANSI.reset} ${ANSI.bold}${finalTask.id}${ANSI.reset} (${finalTask.status})`);
+        console.log(`   Alvo: ${finalTask.target} | Etapas: ${finalTask.progress.completed}/${finalTask.progress.total} | Grade: ${finalTask.securityGrade}`);
+      }
+      return;
+    }
+
+    if (sub === "list") {
+      const status = getFlag("--status=") as TaskStatus | undefined;
+      const tasks = listTasks({ status, includeArchived: args.includes("--all") });
+      if (isJson) {
+        console.log(JSON.stringify({ total: tasks.length, tasks }, null, 2));
+      } else {
+        printBanner();
+        console.log(`📋 Tarefas encontradas: ${tasks.length}`);
+        for (const t of tasks) {
+          console.log(
+            `  • ${ANSI.bold}${t.id}${ANSI.reset} [${t.status}] ${t.category} -> ${t.target} (${t.progress.completed}/${t.progress.total}, Grade ${t.securityGrade}, ${t.findings.length} achados)`
+          );
+        }
+      }
+      return;
+    }
+
+    const taskId = args[2];
+    if (!taskId) {
+      console.error(`${ANSI.red}❌ Informe o ID da tarefa.${ANSI.reset}`);
+      process.exit(1);
+    }
+
+    if (sub === "show") {
+      const task = getTask(taskId);
+      if (!task) {
+        console.error(`${ANSI.red}❌ Tarefa não encontrada: ${taskId}${ANSI.reset}`);
+        process.exit(1);
+      }
+      if (isJson) {
+        console.log(JSON.stringify(task, null, 2));
+      } else {
+        printBanner();
+        console.log(`${ANSI.bold}${task.name}${ANSI.reset} (${task.id})`);
+        console.log(`Status: ${task.status} | Alvo: ${task.target} | Grade: ${task.securityGrade} | Progresso: ${task.progress.completed}/${task.progress.total}`);
+        for (const s of task.steps) {
+          console.log(`  - [${s.status}] ${s.engineId} (${s.riskLevel}) -> ${s.target} (${s.findingsCount} achados)`);
+        }
+      }
+      return;
+    }
+
+    if (sub === "run") {
+      const task = await runTask(taskId, {
+        autoApproveActive: args.includes("--auto-approve"),
+        offline: args.includes("--offline"),
+      });
+      if (isJson) {
+        console.log(JSON.stringify(task, null, 2));
+      } else {
+        printBanner();
+        console.log(`⚡ Tarefa ${ANSI.bold}${task.id}${ANSI.reset}: ${task.status} (${task.progress.completed}/${task.progress.total}, Grade ${task.securityGrade})`);
+      }
+      return;
+    }
+
+    if (sub === "approve") {
+      const stepFlag = getFlag("--step=");
+      const stepIds = !stepFlag || stepFlag === "all" ? "all" : stepFlag.split(",").map((s) => s.trim());
+      let task = approveTaskSteps(taskId, stepIds);
+      if (args.includes("--run")) {
+        task = await runTask(taskId, { offline: args.includes("--offline") });
+      }
+      if (isJson) {
+        console.log(JSON.stringify(task, null, 2));
+      } else {
+        printBanner();
+        console.log(`${ANSI.green}✅ Etapas ativas aprovadas para ${task.id}${ANSI.reset} (status: ${task.status})`);
+      }
+      return;
+    }
+
+    if (sub === "retest") {
+      const findingFlag = getFlag("--finding=");
+      const findingIds = findingFlag ? findingFlag.split(",").map((s) => s.trim()) : undefined;
+      const result = await retestTask(taskId, {
+        findingIds,
+        offline: args.includes("--offline"),
+      });
+      if (isJson) {
+        console.log(JSON.stringify(result, null, 2));
+      } else {
+        printBanner();
+        console.log(
+          `🔁 Retest ${result.task.id}: ${result.report.fixedCount} FIXED, ${result.report.stillOpenCount} STILL_OPEN, ${result.report.regressedCount} REGRESSED (Grade ${result.task.securityGrade})`
+        );
+      }
+      return;
+    }
+
+    if (sub === "pause") {
+      const task = pauseTask(taskId);
+      console.log(isJson ? JSON.stringify(task, null, 2) : `⏸️ Tarefa ${task.id} pausada.`);
+      return;
+    }
+
+    if (sub === "archive") {
+      const task = archiveTask(taskId);
+      console.log(isJson ? JSON.stringify(task, null, 2) : `🗄️ Tarefa ${task.id} arquivada.`);
+      return;
+    }
+
+    console.error(`${ANSI.red}❌ Subcomando desconhecido: ${sub}${ANSI.reset}`);
+    process.exit(1);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (isJson) {
+      console.log(JSON.stringify({ error: msg }, null, 2));
+    } else {
+      console.error(`${ANSI.red}❌ Erro:${ANSI.reset} ${msg}`);
+    }
+    process.exit(1);
+  }
+}
+
+function runAssets() {
+  const isJson = args.includes("--json");
+  const assetFlag = args.find((a) => a.startsWith("--asset="));
+  const assetGraph = loadAssetGraph();
+  const expGraphs = listExplorationGraphs();
+
+  if (assetFlag) {
+    const assetId = assetFlag.slice("--asset=".length);
+    const ctx = queryAssetContext(assetGraph, expGraphs, assetId);
+    if (isJson) {
+      console.log(JSON.stringify(ctx, null, 2));
+    } else {
+      printBanner();
+      if (!ctx.asset) {
+        console.log(`Ativo não encontrado: ${assetId}`);
+      } else {
+        console.log(`Asset: ${ctx.asset.label} (${ctx.asset.type}) | Findings: ${ctx.findingsCount}`);
+        console.log(`Cobertura: ${ctx.coverage?.coveragePercent ?? 100}% | Faltando: ${ctx.coverage?.missingChecks.join(", ") || "nenhum"}`);
+      }
+    }
+    return;
+  }
+
+  const coverage = computeCoverageMatrix(assetGraph, expGraphs);
+  if (isJson) {
+    console.log(JSON.stringify({ assetGraph, coverage }, null, 2));
+  } else {
+    printBanner();
+    console.log(`🕸️ Ativos: ${coverage.totalAssets} | Cobertura Global: ${coverage.overallCoveragePercent}%`);
+    for (const row of coverage.rows) {
+      console.log(
+        `  • [${row.assetType}] ${row.label} — ${row.coveragePercent}% (${row.completedChecks.length}/${row.applicableChecks.length}) | Faltam: ${row.missingChecks.join(", ") || "-"}`
+      );
+    }
+    if (coverage.recommendedNextChecks.length > 0) {
+      console.log(`\n🎯 Próximos Checks Recomendados:`);
+      for (const rec of coverage.recommendedNextChecks.slice(0, 8)) {
+        console.log(`  - ${rec.engineId} em ${rec.target} (${rec.reason})`);
+      }
+    }
+  }
+}
+
+async function runRedProbeCli() {
+  const targetUrl = args[1];
+  const isJson = args.includes("--json");
+  if (!targetUrl || targetUrl === "--help" || targetUrl === "-h") {
+    if (!isJson) printBanner();
+    console.log(`Uso: chimeraguard red-probe <url> [--probes=api,web,rate] [--confirm-auth] [--legal-basis=OWNER_CONSENT] [--burst=8] [--json]`);
+    return;
+  }
+
+  const getFlag = (prefix: string): string | undefined => {
+    const found = args.find((a) => a.startsWith(prefix));
+    return found ? found.slice(prefix.length) : undefined;
+  };
+
+  const probesRaw = (getFlag("--probes=") || "api,web,rate")
+    .split(",")
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+  const authorizedConfirmed = args.includes("--confirm-auth");
+  const legalBasis = getFlag("--legal-basis=") as LgpdLegalBasis | undefined;
+  const burstRaw = getFlag("--burst=");
+  const burstCount = burstRaw ? parseInt(burstRaw, 10) : undefined;
+  const config = loadObsidianConfig();
+
+  try {
+    const reports: RedProbeReport[] = [];
+    if (probesRaw.includes("api")) {
+      reports.push(
+        await runApiBoundaryProbe(targetUrl, { config, authorizedConfirmed, legalBasis })
+      );
+    }
+    if (probesRaw.includes("web")) {
+      reports.push(
+        await runWebCanaryProbe(targetUrl, { config, authorizedConfirmed, legalBasis })
+      );
+    }
+    if (probesRaw.includes("rate")) {
+      reports.push(
+        await runRateLimitResilienceProbe(targetUrl, {
+          config,
+          authorizedConfirmed,
+          legalBasis,
+          burstCount,
+        })
+      );
+    }
+
+    const scorecard = buildPurpleTeamScorecard({ target: targetUrl, redReports: reports });
+    if (isJson) {
+      console.log(JSON.stringify({ reports, scorecard }, null, 2));
+      return;
+    }
+
+    printBanner();
+    console.log(`🟣 ${ANSI.bold}Purple Scorecard (${targetUrl}):${ANSI.reset} Grade ${scorecard.grade} (${scorecard.blueDefenseScore}% Defesa)`);
+    console.log(`   Blocked: ${scorecard.blockedCount} | Exposed: ${scorecard.exposedCount} | LGPD Scrubbing: ATIVO`);
+    for (const rep of reports) {
+      console.log(`\n  [${rep.probeId}] ${rep.blockedCount}/${rep.totalVectorsTested} bloqueados`);
+      for (const f of rep.findings) {
+        const badge = f.purpleVerdict === "EXPOSED" ? `${ANSI.red}EXPOSED${ANSI.reset}` : `${ANSI.green}${f.purpleVerdict}${ANSI.reset}`;
+        console.log(`    • [${badge}] ${f.vector}: ${f.title}`);
+      }
+    }
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (isJson) {
+      console.log(JSON.stringify({ error: msg }, null, 2));
+    } else {
+      console.error(`${ANSI.red}❌ Erro Red Probe:${ANSI.reset} ${msg}`);
+    }
+    process.exit(1);
+  }
+}
+
+function runBlueRulesCli() {
+  const taskId = args[1];
+  const isJson = args.includes("--json") || args.includes("--format=json");
+  if (!taskId || taskId === "--help" || taskId === "-h") {
+    if (!isJson) printBanner();
+    console.log(`Uso: chimeraguard blue-rules <taskId> [--format=sigma|json] [--output=<arquivo>]`);
+    return;
+  }
+
+  const getFlag = (prefix: string): string | undefined => {
+    const found = args.find((a) => a.startsWith(prefix));
+    return found ? found.slice(prefix.length) : undefined;
+  };
+
+  try {
+    const scorecard = getTaskPurpleScorecard(taskId);
+    const task = getTask(taskId);
+    const countermeasures =
+      scorecard.countermeasures.length > 0
+        ? scorecard.countermeasures
+        : (task?.findings || []).map((f) =>
+            generateBlueCountermeasureForFinding({
+              category: f.category,
+              title: f.title,
+              severity: f.severity,
+              target: f.target,
+              cwe: f.cwe,
+            })
+          );
+    const sigmaBundleYaml = exportSigmaBundleYaml(countermeasures);
+    const outputFile = getFlag("--output=");
+    const content = isJson
+      ? JSON.stringify({ scorecard, countermeasures, sigmaBundleYaml }, null, 2)
+      : sigmaBundleYaml || "# No exposed findings requiring Sigma countermeasures.";
+
+    if (outputFile) {
+      fs.writeFileSync(path.resolve(outputFile), content, "utf8");
+      if (!isJson) console.log(`✅ Blue Team rules salvas em: ${outputFile}`);
+      return;
+    }
+    console.log(content);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    console.error(`${ANSI.red}❌ Erro Blue Rules:${ANSI.reset} ${msg}`);
+    process.exit(1);
+  }
+}
+
+async function runDashboardCli() {
+  const getFlag = (prefix: string): string | undefined => {
+    const found = args.find((a) => a.startsWith(prefix));
+    return found ? found.slice(prefix.length) : undefined;
+  };
+  const portRaw = getFlag("--port=");
+  const port = portRaw ? parseInt(portRaw, 10) : undefined;
+  const host = getFlag("--host=") || "127.0.0.1";
+  const openBrowser = !args.includes("--no-open");
+
+  await startDashboardServer({ port, host, openBrowser });
+}
+
+function runLabInitCli() {
+  const isJson = args.includes("--json");
+  const domainsFlag = args.find((a) => a.startsWith("--domains="));
+  const ownedDomains = domainsFlag
+    ? domainsFlag
+        .slice("--domains=".length)
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean)
+    : [];
+
+  const { configPath, config } = generateControlledLabConfig({ ownedDomains });
+  if (isJson) {
+    console.log(JSON.stringify({ configPath, config }, null, 2));
+    return;
+  }
+
+  printBanner();
+  console.log(`${ANSI.green}✅ Ambiente Controlado (Strict Mode) inicializado:${ANSI.reset} ${configPath}`);
+  console.log(`   • strictMode: ${config.scope.strictMode}`);
+  console.log(`   • allowlist:  ${config.scope.allowlist.join(", ")}`);
+  console.log(`   • blocklist:  ${config.scope.blocklist.join(", ")}`);
+}
+
+function runLabTargetCli() {
+  const portFlag = args.find((a) => a.startsWith("--port="));
+  const port = portFlag ? parseInt(portFlag.slice("--port=".length), 10) || 4040 : 4040;
+  const hardened = args.includes("--hardened");
+  const { server } = createControlledLabServer({ hardened });
+
+  server.listen(port, "127.0.0.1", () => {
+    const url = `http://127.0.0.1:${port}`;
+    printBanner();
+    console.log(`🧪 ${ANSI.bold}ChimeraGuard Controlled Cyber-Lab ativo em:${ANSI.reset} ${ANSI.cyan}${url}${ANSI.reset}`);
+    console.log(`   Modo inicial: ${hardened ? `${ANSI.green}HARDENED (BLUE)${ANSI.reset}` : `${ANSI.yellow}VULNERABLE (RED PRACTICE)${ANSI.reset}`}`);
+    console.log(`   Alternar modo: POST ${url}/_lab/mode {"hardened": true|false}`);
+    console.log(`\n   Exemplo Red Team:  chimeraguard red-probe ${url} --confirm-auth`);
+    console.log(`   Exemplo Purple:    chimeraguard tasks create --category=purple-exercise --target=${url} --run --auto-approve\n`);
+  });
 }
 
 switch (command) {
@@ -2272,6 +2748,39 @@ switch (command) {
   case "platform":
   case "check-env":
     runDoctor();
+    break;
+  case "tasks":
+  case "task":
+  case "ops":
+  case "missions":
+    runTasks();
+    break;
+  case "assets":
+  case "coverage":
+  case "graph":
+    runAssets();
+    break;
+  case "red-probe":
+  case "red":
+  case "purple":
+    runRedProbeCli();
+    break;
+  case "blue-rules":
+  case "sigma":
+  case "blue":
+    runBlueRulesCli();
+    break;
+  case "dashboard":
+  case "studio":
+  case "ui":
+    runDashboardCli();
+    break;
+  case "lab-init":
+    runLabInitCli();
+    break;
+  case "lab-target":
+  case "lab":
+    runLabTargetCli();
     break;
   case "version":
   case "-v":

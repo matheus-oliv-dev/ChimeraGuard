@@ -41,6 +41,7 @@
     "build:sdk": "esbuild src/index.ts src/shield.ts src/agents.ts --bundle --platform=node --target=node18 --format=esm --packages=external --outdir=dist",
     "build:types": "tsc -p tsconfig.build.json",
     "build": "npm run build:cli && npm run build:sdk && npm run build:types",
+    "build:exe": "node scripts/build-exe.mjs",
     "prepublishOnly": "npm run build && npm test",
     "test": "vitest run",
     "test:watch": "vitest",
