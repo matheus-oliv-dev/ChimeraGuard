@@ -330,29 +330,113 @@ function validateTargetUrlSafety(targetUrl: string): { safe: boolean; reason?: s
   }
 }
 
+class AuditUpstreamError extends Error {
+  httpStatus: 400 | 403 | 502 | 504;
+  constructor(message: string, httpStatus: 400 | 403 | 502 | 504) {
+    super(message);
+    this.name = "AuditUpstreamError";
+    this.httpStatus = httpStatus;
+  }
+}
+
+async function readBodyWithLimit(res: Response, maxBytes: number, timeoutMs: number): Promise<string> {
+  if (!res.body || timeoutMs <= 0) return "";
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder("utf-8", { fatal: false });
+  let result = "";
+  let totalBytes = 0;
+  let timedOut = false;
+
+  const timer = setTimeout(() => {
+    timedOut = true;
+    reader.cancel().catch(() => {});
+  }, timeoutMs);
+
+  try {
+    while (!timedOut) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value || value.byteLength === 0) continue;
+      const remaining = maxBytes - totalBytes;
+      if (remaining <= 0) {
+        await reader.cancel().catch(() => {});
+        break;
+      }
+      if (value.byteLength > remaining) {
+        result += decoder.decode(value.subarray(0, remaining), { stream: false });
+        totalBytes += remaining;
+        await reader.cancel().catch(() => {});
+        break;
+      }
+      result += decoder.decode(value, { stream: true });
+      totalBytes += value.byteLength;
+    }
+  } catch {
+    // Return whatever was buffered before abort/cancel
+  } finally {
+    clearTimeout(timer);
+    reader.cancel().catch(() => {});
+  }
+  return result;
+}
+
 // ============================================================================
 // AUDITORIA UNIVERSAL DE CABEÇALHOS E BORDAS
 // ============================================================================
 async function auditUniversalEndpoint(targetUrl: string) {
   const safety = validateTargetUrlSafety(targetUrl);
   if (!safety.safe) {
-    throw new Error(safety.reason);
+    throw new AuditUpstreamError(safety.reason || "Blocked target URL.", 403);
   }
 
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 6000);
+  const auditStartMs = Date.now();
+  const TOTAL_BUDGET_MS = 12500;
+  const requestHeaders = {
+    "User-Agent": "Mozilla/5.0 (compatible; ChimeraGuard-DevSecOps-Auditor/2.0; +https://chimera-guard.vercel.app)",
+    Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    "Accept-Language": "en-US,en;q=0.9,pt-BR;q=0.8",
+  };
+
+  let res: Response;
+  let usedHeadFallback = false;
+
+  const getController = new AbortController();
+  const getTimeoutId = setTimeout(() => getController.abort(), 8000);
 
   try {
-    const res = await guardedFetch(targetUrl, {
-      method: "GET",
-      signal: controller.signal,
-      headers: {
-        "User-Agent": "ChimeraGuard-DevSecOps-Auditor/1.0 (+https://chimera-guard.vercel.app)",
-        Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-      },
-    });
+    try {
+      res = await guardedFetch(targetUrl, {
+        method: "GET",
+        signal: getController.signal,
+        headers: requestHeaders,
+      });
+    } catch (getErr: any) {
+      const getMsg = String(getErr?.message || "").toLowerCase();
+      const isTimeoutLike =
+        getErr?.name === "AbortError" ||
+        getErr?.name === "TimeoutError" ||
+        getMsg.includes("abort") ||
+        getMsg.includes("timeout");
 
-    clearTimeout(timeoutId);
+      if (!isTimeoutLike) {
+        throw getErr;
+      }
+
+      const headController = new AbortController();
+      const headTimeoutId = setTimeout(() => headController.abort(), 3500);
+      try {
+        res = await guardedFetch(targetUrl, {
+          method: "HEAD",
+          signal: headController.signal,
+          headers: requestHeaders,
+        });
+        usedHeadFallback = true;
+      } finally {
+        clearTimeout(headTimeoutId);
+      }
+    } finally {
+      clearTimeout(getTimeoutId);
+    }
 
     const headers = res.headers;
     const serverHeader = headers.get("server") || "";
@@ -516,10 +600,9 @@ disable_functions = exec,passthru,shell_exec,system,proc_open,popen,show_source,
     // ADAPTIVE MULTI-VECTOR TECH FINGERPRINTING & VULNERABILITY BATTERY
     // ====================================================================
     let htmlBody = "";
-    try {
-      htmlBody = (await res.text()).slice(0, 150000);
-    } catch {
-      htmlBody = "";
+    if (!usedHeadFallback) {
+      const bodyBudget = Math.min(2500, Math.max(0, TOTAL_BUDGET_MS - (Date.now() - auditStartMs)));
+      htmlBody = await readBodyWithLimit(res, 150000, bodyBudget);
     }
 
     const combinedBanner = `${serverHeader} ${xPoweredBy}`;
@@ -778,71 +861,34 @@ add_filter('rest_endpoints', function($endpoints) {
     }
 
     // 5. Execute Adaptive Probes Based on Detected Stack (Parallel & Fast)
+    if (usedHeadFallback) {
+      adaptiveTestsExecuted.push("Fallback HEAD Header Audit (Target GET exceeded 8s window)");
+    }
+
     const parsedOrigin = new URL(targetUrl).origin;
     const adaptiveProbeTasks: Promise<void>[] = [];
+    const remainingMs = TOTAL_BUDGET_MS - (Date.now() - auditStartMs);
 
-    // Universal Exposure Probes (.env & .git/HEAD)
-    adaptiveTestsExecuted.push("Universal Sensitive File Probe (/.env, /.git/HEAD)");
-    adaptiveProbeTasks.push(
-      (async () => {
-        try {
-          const gitRes = await fetch(`${parsedOrigin}/.git/HEAD`, {
-            method: "GET",
-            redirect: "manual",
-            signal: AbortSignal.timeout(2200),
-          });
-          if (gitRes.status === 200) {
-            const txt = (await gitRes.text()).slice(0, 200);
-            if (/^ref:\s+refs\/heads\//m.test(txt.trim())) {
-              exposureFindings.push({
-                title: "Exposed Git Repository (/.git/HEAD)",
-                severity: "CRITICAL",
-                detail: "Public /.git/HEAD allows attackers to reconstruct source code. Deny access to /.git in web server config.",
-              });
-            }
-          }
-        } catch {}
-      })(),
-      (async () => {
-        try {
-          const envRes = await fetch(`${parsedOrigin}/.env`, {
-            method: "GET",
-            redirect: "manual",
-            signal: AbortSignal.timeout(2200),
-          });
-          if (envRes.status === 200) {
-            const ct = (envRes.headers.get("content-type") || "").toLowerCase();
-            const txt = (await envRes.text()).slice(0, 2048);
-            if (!ct.includes("text/html") && !txt.trim().startsWith("<") && /(?:APP_KEY|DB_PASSWORD|DATABASE_URL|AWS_ACCESS_KEY_ID)\s*=/i.test(txt)) {
-              exposureFindings.push({
-                title: "Exposed Environment File (/.env)",
-                severity: "CRITICAL",
-                detail: "Public /.env file leaks production secrets and database credentials.",
-              });
-            }
-          }
-        } catch {}
-      })()
-    );
+    if (!usedHeadFallback && remainingMs >= 1400) {
+      const probeTimeoutMs = Math.min(2000, remainingMs - 300);
 
-    // WordPress-Specific Adaptive Probes
-    if (wordpressDetected) {
-      adaptiveTestsExecuted.push("WordPress Adaptive Battery: REST API User Enumeration (/wp-json/wp/v2/users) & XML-RPC (/xmlrpc.php)");
+      // Universal Exposure Probes (.env & .git/HEAD)
+      adaptiveTestsExecuted.push("Universal Sensitive File Probe (/.env, /.git/HEAD)");
       adaptiveProbeTasks.push(
         (async () => {
           try {
-            const wpUsersRes = await fetch(`${parsedOrigin}/wp-json/wp/v2/users`, {
+            const gitRes = await fetch(`${parsedOrigin}/.git/HEAD`, {
               method: "GET",
               redirect: "manual",
-              signal: AbortSignal.timeout(2500),
+              signal: AbortSignal.timeout(probeTimeoutMs),
             });
-            if (wpUsersRes.status === 200) {
-              const txt = (await wpUsersRes.text()).slice(0, 4096);
-              if (txt.trim().startsWith("[") && /"slug"\s*:\s*"[^"]+"/.test(txt)) {
+            if (gitRes.status === 200) {
+              const txt = (await gitRes.text()).slice(0, 200);
+              if (/^ref:\s+refs\/heads\//m.test(txt.trim())) {
                 exposureFindings.push({
-                  title: "WordPress REST API User Enumeration Exposed (/wp-json/wp/v2/users)",
-                  severity: "HIGH",
-                  detail: "Unauthenticated visitors can list valid WordPress administrator/author usernames via /wp-json/wp/v2/users.",
+                  title: "Exposed Git Repository (/.git/HEAD)",
+                  severity: "CRITICAL",
+                  detail: "Public /.git/HEAD allows attackers to reconstruct source code. Deny access to /.git in web server config.",
                 });
               }
             }
@@ -850,59 +896,105 @@ add_filter('rest_endpoints', function($endpoints) {
         })(),
         (async () => {
           try {
-            const xmlrpcRes = await fetch(`${parsedOrigin}/xmlrpc.php`, {
+            const envRes = await fetch(`${parsedOrigin}/.env`, {
               method: "GET",
               redirect: "manual",
-              signal: AbortSignal.timeout(2500),
+              signal: AbortSignal.timeout(probeTimeoutMs),
             });
-            if (xmlrpcRes.status === 405 || xmlrpcRes.status === 200) {
-              const txt = (await xmlrpcRes.text()).slice(0, 500);
-              if (/XML-RPC server accepts POST requests only/i.test(txt)) {
+            if (envRes.status === 200) {
+              const ct = (envRes.headers.get("content-type") || "").toLowerCase();
+              const txt = (await envRes.text()).slice(0, 2048);
+              if (!ct.includes("text/html") && !txt.trim().startsWith("<") && /(?:APP_KEY|DB_PASSWORD|DATABASE_URL|AWS_ACCESS_KEY_ID)\s*=/i.test(txt)) {
                 exposureFindings.push({
-                  title: "WordPress XML-RPC Interface Active (/xmlrpc.php)",
-                  severity: "MEDIUM",
-                  detail: "xmlrpc.php is enabled and can be abused for brute-force credential stuffing (system.multicall) and pingback SSRF.",
-                });
-              }
-            }
-          } catch {}
-        })()
-      );
-    }
-
-    // PHP-Specific Adaptive Probes
-    if (phpDetected) {
-      adaptiveTestsExecuted.push("PHP Adaptive Battery: Diagnostic Exposure (/phpinfo.php) & Error Leak Check");
-      exposureFindings.push({
-        title: "PHP Session Zero-Day Advisory (CVE-2026-115560 / PHP2Shell)",
-        severity: "HIGH",
-        detail:
-          "Zero-day session advisory: verify that 'session.upload_progress.enabled = Off' is set in php.ini to prevent unauthenticated session initialization and RCE (CVE-2026-115560).",
-      });
-      adaptiveProbeTasks.push(
-        (async () => {
-          try {
-            const infoRes = await fetch(`${parsedOrigin}/phpinfo.php`, {
-              method: "GET",
-              redirect: "manual",
-              signal: AbortSignal.timeout(2200),
-            });
-            if (infoRes.status === 200) {
-              const txt = (await infoRes.text()).slice(0, 4096);
-              if (txt.includes("<title>phpinfo()</title>") || (txt.includes("PHP Version") && txt.includes("Zend Extension"))) {
-                exposureFindings.push({
-                  title: "Public phpinfo() Diagnostic Page Exposed (/phpinfo.php)",
+                  title: "Exposed Environment File (/.env)",
                   severity: "CRITICAL",
-                  detail: "Remove /phpinfo.php immediately; it exposes environment variables and server paths.",
+                  detail: "Public /.env file leaks production secrets and database credentials.",
                 });
               }
             }
           } catch {}
         })()
       );
-    }
 
-    await Promise.allSettled(adaptiveProbeTasks);
+      // WordPress-Specific Adaptive Probes
+      if (wordpressDetected) {
+        adaptiveTestsExecuted.push("WordPress Adaptive Battery: REST API User Enumeration (/wp-json/wp/v2/users) & XML-RPC (/xmlrpc.php)");
+        adaptiveProbeTasks.push(
+          (async () => {
+            try {
+              const wpUsersRes = await fetch(`${parsedOrigin}/wp-json/wp/v2/users`, {
+                method: "GET",
+                redirect: "manual",
+                signal: AbortSignal.timeout(probeTimeoutMs),
+              });
+              if (wpUsersRes.status === 200) {
+                const txt = (await wpUsersRes.text()).slice(0, 4096);
+                if (txt.trim().startsWith("[") && /"slug"\s*:\s*"[^"]+"/.test(txt)) {
+                  exposureFindings.push({
+                    title: "WordPress REST API User Enumeration Exposed (/wp-json/wp/v2/users)",
+                    severity: "HIGH",
+                    detail: "Unauthenticated visitors can list valid WordPress administrator/author usernames via /wp-json/wp/v2/users.",
+                  });
+                }
+              }
+            } catch {}
+          })(),
+          (async () => {
+            try {
+              const xmlrpcRes = await fetch(`${parsedOrigin}/xmlrpc.php`, {
+                method: "GET",
+                redirect: "manual",
+                signal: AbortSignal.timeout(probeTimeoutMs),
+              });
+              if (xmlrpcRes.status === 405 || xmlrpcRes.status === 200) {
+                const txt = (await xmlrpcRes.text()).slice(0, 500);
+                if (/XML-RPC server accepts POST requests only/i.test(txt)) {
+                  exposureFindings.push({
+                    title: "WordPress XML-RPC Interface Active (/xmlrpc.php)",
+                    severity: "MEDIUM",
+                    detail: "xmlrpc.php is enabled and can be abused for brute-force credential stuffing (system.multicall) and pingback SSRF.",
+                  });
+                }
+              }
+            } catch {}
+          })()
+        );
+      }
+
+      // PHP-Specific Adaptive Probes
+      if (phpDetected) {
+        adaptiveTestsExecuted.push("PHP Adaptive Battery: Diagnostic Exposure (/phpinfo.php) & Error Leak Check");
+        exposureFindings.push({
+          title: "PHP Session Zero-Day Advisory (CVE-2026-115560 / PHP2Shell)",
+          severity: "HIGH",
+          detail:
+            "Zero-day session advisory: verify that 'session.upload_progress.enabled = Off' is set in php.ini to prevent unauthenticated session initialization and RCE (CVE-2026-115560).",
+        });
+        adaptiveProbeTasks.push(
+          (async () => {
+            try {
+              const infoRes = await fetch(`${parsedOrigin}/phpinfo.php`, {
+                method: "GET",
+                redirect: "manual",
+                signal: AbortSignal.timeout(probeTimeoutMs),
+              });
+              if (infoRes.status === 200) {
+                const txt = (await infoRes.text()).slice(0, 4096);
+                if (txt.includes("<title>phpinfo()</title>") || (txt.includes("PHP Version") && txt.includes("Zend Extension"))) {
+                  exposureFindings.push({
+                    title: "Public phpinfo() Diagnostic Page Exposed (/phpinfo.php)",
+                    severity: "CRITICAL",
+                    detail: "Remove /phpinfo.php immediately; it exposes environment variables and server paths.",
+                  });
+                }
+              }
+            } catch {}
+          })()
+        );
+      }
+
+      await Promise.allSettled(adaptiveProbeTasks);
+    }
 
     const vulnInspection = {
       phpDetected,
@@ -953,20 +1045,31 @@ add_filter('rest_endpoints', function($endpoints) {
       remediationSnippets,
     };
   } catch (err: any) {
-    clearTimeout(timeoutId);
+    if (err instanceof AuditUpstreamError) {
+      throw err;
+    }
     const msg = (err?.message || "").toLowerCase();
     const causeMsg = String(err?.cause?.message || err?.cause?.code || "").toLowerCase();
 
-    if (msg.includes("abort") || msg.includes("timeout")) {
-      throw new Error("Connection timeout. The target server took too long to respond.");
+    if (msg.includes("ssrf") || msg.includes("bloqueado") || msg.includes("not allowed") || msg.includes("malformed")) {
+      throw new AuditUpstreamError(err.message, msg.includes("malformed") ? 400 : 403);
+    }
+    if (err?.name === "AbortError" || err?.name === "TimeoutError" || msg.includes("abort") || msg.includes("timeout")) {
+      throw new AuditUpstreamError(
+        "Connection timeout. The target server took too long to respond (cold start, slow origin, or WAF/firewall throttling cloud IPs). Retry in a few seconds or run locally via ChimeraGuard-Web.cmd.",
+        504
+      );
+    }
+    if (causeMsg.includes("econnrefused") || causeMsg.includes("econnreset") || causeMsg.includes("etimedout") || causeMsg.includes("cert") || causeMsg.includes("tls")) {
+      throw new AuditUpstreamError(`Upstream connection failed (${causeMsg || err?.message || "connection error"}).`, 502);
     }
     if (msg.includes("fetch failed") || causeMsg.includes("enotfound") || causeMsg.includes("eai_again")) {
-      throw new Error("Target address could not be resolved (DNS/Domain not found). Verify that the domain was entered correctly.");
+      throw new AuditUpstreamError(
+        "Target address could not be resolved (DNS/Domain not found). Verify that the domain was entered correctly.",
+        502
+      );
     }
-    if (causeMsg.includes("econnrefused")) {
-      throw new Error("Connection refused by target server.");
-    }
-    throw new Error(err?.message || "Failed to connect to target server.");
+    throw new AuditUpstreamError(err?.message || "Failed to connect to target server.", 502);
   }
 }
 
@@ -1323,8 +1426,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       remediationSnippets: auditReport.remediationSnippets,
     });
   } catch (err: any) {
-    res.status(500).json({
-      error: `Error processing security audit: ${err.message || "Unknown error."}`,
+    const status = err instanceof AuditUpstreamError ? err.httpStatus : 500;
+    res.status(status).json({
+      error: `Error processing security audit: ${err?.message || "Unknown error."}`,
     });
   }
 }

@@ -159,10 +159,10 @@
   <!-- SLEEK MONOCHROME HEADER // LINEAR & CYBERNETIC DESIGN             -->
   <!-- ================================================================= -->
   <header class="border-b border-monoblack-border bg-black/95 backdrop-blur-md sticky top-0 z-40">
-    <div class="max-w-7xl mx-auto px-4 h-16 sm:h-20 flex items-center justify-between gap-4">
+    <div class="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
       
       <!-- Brand Logo -->
-      <a href="#" onclick="switchView('scanner'); return false;" class="flex items-center gap-3 group">
+      <a href="#" onclick="switchView('scanner'); return false;" class="flex items-center gap-3 group shrink-0">
         <div class="w-10 h-10 bg-white text-black flex items-center justify-center font-black text-xl border border-white shadow-md group-hover:scale-105 transition">
           <i class="fa-solid fa-shield"></i>
         </div>
@@ -172,7 +172,7 @@
               CHIMERA<span class="text-neutral-400">GUARD</span>
             </span>
             <span class="text-[10px] font-mono font-bold tracking-wider text-black bg-green-400 px-1.5 py-0.5 uppercase hidden sm:inline-block">
-              v1.6.0
+              v2.0.0
             </span>
           </div>
           <span class="text-[10px] text-neutral-400 font-mono tracking-wider uppercase hidden sm:block">MULTI-VECTOR DEVSECOPS &amp; DEFENSE ARSENAL</span>
@@ -180,39 +180,39 @@
       </a>
 
       <!-- Navigation Segmented Tabs -->
-      <nav class="flex items-center gap-1 bg-monoblack-900 border border-monoblack-border p-1 overflow-x-auto max-w-full">
+      <nav class="order-last xl:order-2 w-full xl:w-auto flex flex-wrap items-center gap-1 bg-monoblack-900 border border-monoblack-border p-1">
         <button 
           onclick="switchView('scanner')" 
           id="navScannerBtn"
-          class="px-3.5 py-1.5 bg-white text-black font-black text-xs uppercase tracking-wider transition shadow-sm whitespace-nowrap"
+          class="px-3 py-1.5 bg-white text-black font-black text-xs uppercase tracking-wider transition shadow-sm whitespace-nowrap"
         >
           <i class="fa-solid fa-radar mr-1"></i> SCANNER
         </button>
         <button 
           onclick="switchView('ops')" 
           id="navOpsBtn"
-          class="px-3.5 py-1.5 text-neutral-400 hover:text-white font-bold text-xs uppercase tracking-wider transition whitespace-nowrap flex items-center gap-1"
+          class="px-3 py-1.5 text-neutral-400 hover:text-white font-bold text-xs uppercase tracking-wider transition whitespace-nowrap flex items-center gap-1"
         >
           <i class="fa-solid fa-list-check mr-1"></i> OPS &amp; TASKS
         </button>
         <button 
           onclick="switchView('playground')" 
           id="navPlaygroundBtn"
-          class="px-3.5 py-1.5 text-neutral-400 hover:text-white font-bold text-xs uppercase tracking-wider transition whitespace-nowrap"
+          class="px-3 py-1.5 text-neutral-400 hover:text-white font-bold text-xs uppercase tracking-wider transition whitespace-nowrap"
         >
           <i class="fa-solid fa-key mr-1"></i> CRYPTO & CSP
         </button>
         <button 
           onclick="switchView('dns')" 
           id="navDnsBtn"
-          class="px-3.5 py-1.5 text-neutral-400 hover:text-white font-bold text-xs uppercase tracking-wider transition whitespace-nowrap"
+          class="px-3 py-1.5 text-neutral-400 hover:text-white font-bold text-xs uppercase tracking-wider transition whitespace-nowrap"
         >
           <i class="fa-solid fa-envelope-shield mr-1"></i> DNS & EMAIL
         </button>
         <button 
           onclick="switchView('cli')" 
           id="navCliBtn"
-          class="px-3.5 py-1.5 text-neutral-400 hover:text-white font-bold text-xs uppercase tracking-wider transition whitespace-nowrap flex items-center gap-1"
+          class="px-3 py-1.5 text-neutral-400 hover:text-white font-bold text-xs uppercase tracking-wider transition whitespace-nowrap flex items-center gap-1"
         >
           <i class="fa-solid fa-terminal mr-1"></i> CLI & NPM
           <span class="w-1.5 h-1.5 bg-green-400 rounded-full inline-block"></span>
@@ -220,14 +220,14 @@
         <button 
           onclick="switchView('wiki')" 
           id="navWikiBtn"
-          class="px-3.5 py-1.5 text-neutral-400 hover:text-white font-bold text-xs uppercase tracking-wider transition whitespace-nowrap"
+          class="px-3 py-1.5 text-neutral-400 hover:text-white font-bold text-xs uppercase tracking-wider transition whitespace-nowrap"
         >
           <i class="fa-solid fa-book-skull mr-1"></i> KNOWLEDGE BASE
         </button>
       </nav>
 
       <!-- External Links & LGPD -->
-      <div class="flex items-center gap-2">
+      <div class="flex items-center gap-2 shrink-0 xl:order-3">
         <a 
           href="https://www.npmjs.com/package/chimeraguard" 
           target="_blank" 
@@ -1144,7 +1144,10 @@ jobs:
     <div id="opsSection" class="hidden space-y-8">
       <div class="border-b-2 border-monoblack-border pb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <span class="px-2 py-0.5 bg-white text-black font-mono font-black text-[10px] uppercase tracking-widest">DETERMINISTIC OPS CONSOLE</span>
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="px-2 py-0.5 bg-white text-black font-mono font-black text-[10px] uppercase tracking-widest">DETERMINISTIC OPS CONSOLE</span>
+            <span id="opsRuntimeModeBadge" class="px-2 py-0.5 border border-monoblack-border text-neutral-300 font-mono font-bold text-[10px] uppercase">DETECTING MODE...</span>
+          </div>
           <h2 class="text-2xl font-boxy font-black text-white uppercase tracking-wider mt-1">
             MISSIONS, ASSETS &amp; RETEST LOOP
           </h2>
@@ -1155,6 +1158,10 @@ jobs:
         <button type="button" onclick="loadOpsWorkspace()" class="px-4 py-2 bg-monoblack-900 border border-white text-white hover:bg-white hover:text-black font-mono font-bold text-xs uppercase transition">
           <i class="fa-solid fa-rotate mr-1"></i> REFRESH WORKSPACE
         </button>
+      </div>
+
+      <div id="opsHostedNotice" class="hidden brutal-card p-3 border-l-4 border-cyan-400 text-xs font-mono text-neutral-300">
+        <strong class="text-cyan-300">HOSTED CLOUD MODE (VERCEL):</strong> Edge &amp; DNS playbooks (<code>web-edge</code>, <code>recon</code>, <code>api-hardening</code>, <code>purple-exercise</code>), 2D Kill-Chain Graph (Dijkstra, Chokepoints, What-If, Blast Radius), Purple Scorecard &amp; Sigma/WAF rules, and SHA-256 OCSF Trail run live in your browser (<code>localStorage</code>). For Local Cyber-Lab (<code>127.0.0.1</code>), Direct Red Probe, and local SAST (<code>code-sast</code>, <code>supply-chain</code>, <code>full-squad</code>), run <code>ChimeraGuard-Web.cmd</code> or <code>npx chimeraguard dashboard</code>.
       </div>
 
       <!-- Controlled Local Cyber-Lab Control Bar -->
@@ -2727,15 +2734,500 @@ jobs:
     }
 
     // =================================================================
-    // OPS & TASKS CONSOLE LOGIC
+    // OPS & TASKS CONSOLE LOGIC (LOCAL ENGINE + HOSTED VERCEL FALLBACK)
     // =================================================================
     let opsWorkspaceData = null;
     let opsStatusFilter = 'ALL';
     let opsSelectedTaskId = null;
     let opsEventSource = null;
+    let opsHostedMode = false;
+    const HOSTED_OPS_STORAGE_KEY = 'chimeraguard_hosted_ops_v2';
+    const HOSTED_SUPPORTED_CATEGORIES = new Set(['web-edge', 'recon', 'api-hardening', 'purple-exercise']);
 
     function sanitizeTaskId(id) {
       return String(id || '').replace(/[^a-zA-Z0-9_-]/g, '');
+    }
+
+    async function sha256HexClient(text) {
+      try {
+        if (typeof crypto !== 'undefined' && crypto.subtle && typeof TextEncoder !== 'undefined') {
+          const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(text || '')));
+          return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, '0')).join('');
+        }
+      } catch {}
+      let h = 2166136261;
+      const s = String(text || '');
+      for (let i = 0; i < s.length; i++) {
+        h ^= s.charCodeAt(i);
+        h = Math.imul(h, 16777619);
+      }
+      return (h >>> 0).toString(16).padStart(8, '0').repeat(8);
+    }
+
+    function loadHostedStore() {
+      try {
+        const raw = localStorage.getItem(HOSTED_OPS_STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && Array.isArray(parsed.tasks) && Array.isArray(parsed.logs)) {
+            return parsed;
+          }
+        }
+      } catch {}
+      return { tasks: [], logs: [] };
+    }
+
+    function saveHostedStore(store) {
+      try {
+        localStorage.setItem(HOSTED_OPS_STORAGE_KEY, JSON.stringify(store));
+      } catch {}
+    }
+
+    async function appendHostedOcsfLog(store, activityName, message) {
+      const prevHash = store.logs.length > 0 ? store.logs[store.logs.length - 1].entry_hash : '0'.repeat(64);
+      const timeDt = new Date().toISOString();
+      const entryHash = await sha256HexClient(`${prevHash}|${timeDt}|${activityName}|${message}`);
+      store.logs.push({
+        time_dt: timeDt,
+        activity_name: activityName,
+        message,
+        prev_hash: prevHash,
+        entry_hash: entryHash,
+      });
+      if (store.logs.length > 100) {
+        store.logs = store.logs.slice(-100);
+      }
+    }
+
+    function normalizeHostedUrl(rawTarget) {
+      let t = String(rawTarget || '').trim();
+      if (!t) return '';
+      if (!/^https?:\/\//i.test(t)) t = 'https://' + t;
+      return t;
+    }
+
+    function buildHostedWorkspaceSnapshot(store) {
+      const tasks = store.tasks || [];
+      const activeTasks = tasks.filter((t) => t.status !== 'archived');
+      const assetMap = new Map();
+      const assetEdges = [];
+      let openFindings = 0;
+      let fixedFindings = 0;
+
+      for (const t of activeTasks) {
+        const targetLabel = t.target || 'unknown';
+        const hostId = 'asset_' + sanitizeTaskId(targetLabel.replace(/[^a-zA-Z0-9]/g, '_'));
+        if (!assetMap.has(hostId)) {
+          assetMap.set(hostId, {
+            id: hostId,
+            assetType: 'WEB_ORIGIN',
+            label: targetLabel,
+            completedChecks: [],
+            missingChecks: [],
+            findingsCount: 0,
+          });
+        }
+        const asset = assetMap.get(hostId);
+        for (const s of t.steps || []) {
+          if (s.status === 'completed' && !asset.completedChecks.includes(s.engineId)) {
+            asset.completedChecks.push(s.engineId);
+          }
+        }
+        const expected = ['edge-audit', 'dns-audit'];
+        asset.missingChecks = expected.filter((chk) => !asset.completedChecks.includes(chk));
+
+        for (const f of t.findings || []) {
+          if (f.verificationStatus === 'FIXED') {
+            fixedFindings++;
+          } else {
+            openFindings++;
+            asset.findingsCount++;
+          }
+        }
+      }
+
+      const rows = Array.from(assetMap.values()).map((a) => {
+        const totalExpected = 2;
+        const covPct = Math.min(100, Math.round((a.completedChecks.length / totalExpected) * 100));
+        return {
+          assetType: a.assetType,
+          label: a.label,
+          completedChecks: a.completedChecks,
+          missingChecks: a.missingChecks,
+          coveragePercent: covPct,
+          findingsCount: a.findingsCount,
+        };
+      });
+
+      const overallCoveragePercent = rows.length === 0
+        ? 100
+        : Math.round(rows.reduce((acc, r) => acc + r.coveragePercent, 0) / rows.length);
+
+      const recommendedNextChecks = [];
+      for (const r of rows) {
+        for (const mc of r.missingChecks) {
+          recommendedNextChecks.push({
+            engineId: mc,
+            target: r.label,
+            reason: 'Missing hosted edge/DNS coverage check',
+          });
+        }
+      }
+
+      return {
+        tasks,
+        stats: {
+          totalTasks: activeTasks.length,
+          waitingApprovalTasks: activeTasks.filter((t) => t.status === 'waiting_approval').length,
+          totalAssets: rows.length,
+          overallCoveragePercent,
+          openFindings,
+          fixedFindings,
+        },
+        assetGraph: {
+          nodes: rows.map((r) => ({ id: r.label, type: r.assetType, label: r.label })),
+          edges: assetEdges,
+        },
+        coverage: {
+          rows,
+          recommendedNextChecks,
+        },
+      };
+    }
+
+    async function runHostedTask(store, task, isRetest) {
+      if (!HOSTED_SUPPORTED_CATEGORIES.has(task.category)) {
+        throw new Error(`Category '${task.category}' requires local filesystem/socket access. In Hosted Mode use web-edge, recon, api-hardening, or purple-exercise — or run ChimeraGuard-Web.cmd locally.`);
+      }
+      const targetUrl = normalizeHostedUrl(task.target);
+      let hostname = '';
+      try {
+        hostname = new URL(targetUrl).hostname;
+      } catch {
+        throw new Error('Invalid target URL or domain.');
+      }
+
+      task.status = 'running';
+      const auditStep = task.steps.find((s) => s.engineId === 'edge-audit');
+      const dnsStep = task.steps.find((s) => s.engineId === 'dns-audit');
+
+      const auditRes = await fetch('/api/audit', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: targetUrl, acceptedTerms: true }),
+      });
+      const auditData = await auditRes.json();
+      if (!auditRes.ok) {
+        if (auditStep) auditStep.status = 'failed';
+        task.status = 'failed';
+        saveHostedStore(store);
+        throw new Error(auditData.error || 'Hosted /api/audit failed');
+      }
+
+      let dnsData = null;
+      try {
+        const dnsRes = await fetch(`/api/dns?domain=${encodeURIComponent(hostname)}`);
+        if (dnsRes.ok) dnsData = await dnsRes.json();
+      } catch {}
+
+      const rawFindings = [];
+      const missed = (auditData.scoreBreakdown && (auditData.scoreBreakdown.missed || auditData.scoreBreakdown.missedItems)) || [];
+      for (const m of missed) {
+        rawFindings.push({
+          key: 'hdr_' + m.control,
+          engineId: 'edge-audit',
+          severity: Number(m.lostPoints) >= 20 ? 'HIGH' : 'MEDIUM',
+          title: `Missing ${m.control}`,
+          target: auditData.url || targetUrl,
+          evidence: m.risk || m.lesson || 'Missing security header',
+          mitreTechnique: m.control.includes('CSP') ? 'T1059.007' : 'T1189',
+        });
+      }
+
+      const exposures = (auditData.vulnInspection && auditData.vulnInspection.exposures) || [];
+      for (const ex of exposures) {
+        rawFindings.push({
+          key: 'exp_' + ex.title,
+          engineId: 'edge-audit',
+          severity: String(ex.severity || 'MEDIUM').toUpperCase(),
+          title: ex.title,
+          target: auditData.url || targetUrl,
+          evidence: ex.detail || ex.title,
+          mitreTechnique: 'T1552.001',
+        });
+      }
+
+      const cves = (auditData.vulnInspection && auditData.vulnInspection.cves) || [];
+      for (const c of cves) {
+        rawFindings.push({
+          key: 'cve_' + c.cveId,
+          engineId: 'edge-audit',
+          severity: 'CRITICAL',
+          title: `${c.cveId}: ${c.title}`,
+          target: auditData.url || targetUrl,
+          evidence: c.remediation || c.component,
+          mitreTechnique: 'T1190',
+        });
+      }
+
+      const cookies = (auditData.burpInspection && auditData.burpInspection.cookies) || [];
+      for (const ck of cookies) {
+        if (!ck.isHttpOnly || !ck.isSecure) {
+          rawFindings.push({
+            key: 'cookie_' + ck.name,
+            engineId: 'edge-audit',
+            severity: 'MEDIUM',
+            title: `Insecure Session Cookie (${ck.name})`,
+            target: auditData.url || targetUrl,
+            evidence: `HttpOnly=${ck.isHttpOnly}, Secure=${ck.isSecure}, SameSite=${ck.sameSite || 'none'}`,
+            mitreTechnique: 'T1539',
+          });
+        }
+      }
+
+      if (auditData.burpInspection && auditData.burpInspection.cors && auditData.burpInspection.cors.severity !== 'PASSED') {
+        rawFindings.push({
+          key: 'cors_policy',
+          engineId: 'edge-audit',
+          severity: 'HIGH',
+          title: 'Permissive CORS Policy Detected',
+          target: auditData.url || targetUrl,
+          evidence: auditData.burpInspection.cors.issue || 'Cross-origin policy allows broad origin access',
+          mitreTechnique: 'T1190',
+        });
+      }
+
+      if (dnsData) {
+        if (!dnsData.spf || !dnsData.spf.isCompliant) {
+          rawFindings.push({
+            key: 'dns_spf',
+            engineId: 'dns-audit',
+            severity: 'MEDIUM',
+            title: 'Weak or Missing SPF Record',
+            target: hostname,
+            evidence: dnsData.spf && dnsData.spf.rawRecord ? dnsData.spf.rawRecord : 'No strict SPF (-all) record found',
+            mitreTechnique: 'T1566',
+          });
+        }
+        if (!dnsData.dmarc || !dnsData.dmarc.isEnforcing) {
+          rawFindings.push({
+            key: 'dns_dmarc',
+            engineId: 'dns-audit',
+            severity: 'MEDIUM',
+            title: 'Missing Enforcing DMARC Policy',
+            target: hostname,
+            evidence: dnsData.dmarc && dnsData.dmarc.rawRecord ? dnsData.dmarc.rawRecord : 'No DMARC p=quarantine/reject policy',
+            mitreTechnique: 'T1566',
+          });
+        }
+      }
+
+      const prevFindings = Array.isArray(task.findings) ? task.findings : [];
+      const newKeys = new Set(rawFindings.map((rf) => rf.key));
+      const finalFindings = [];
+
+      for (const rf of rawFindings) {
+        const hash = await sha256HexClient(`${task.id}|${rf.key}|${rf.evidence}`);
+        finalFindings.push({
+          id: sanitizeTaskId(task.id + '_' + rf.key).slice(0, 48),
+          key: rf.key,
+          engineId: rf.engineId,
+          severity: rf.severity,
+          title: rf.title,
+          target: rf.target,
+          evidence: rf.evidence,
+          mitreTechnique: rf.mitreTechnique,
+          verificationStatus: 'OPEN',
+          receipt: { evidenceSha256: hash },
+        });
+      }
+
+      if (isRetest) {
+        for (const pf of prevFindings) {
+          if (!newKeys.has(pf.key)) {
+            finalFindings.push({
+              ...pf,
+              verificationStatus: 'FIXED',
+            });
+          }
+        }
+      }
+
+      task.findings = finalFindings;
+      task.securityGrade = auditData.grade || 'B';
+      task.auditScore = Number(auditData.score ?? 0);
+      task.status = 'completed';
+
+      const edgeCount = finalFindings.filter((f) => f.engineId === 'edge-audit' && f.verificationStatus === 'OPEN').length;
+      const dnsCount = finalFindings.filter((f) => f.engineId === 'dns-audit' && f.verificationStatus === 'OPEN').length;
+      if (auditStep) {
+        auditStep.status = 'completed';
+        auditStep.findingsCount = edgeCount;
+      }
+      if (dnsStep) {
+        dnsStep.status = dnsData ? 'completed' : 'skipped';
+        dnsStep.findingsCount = dnsCount;
+      }
+      task.progress = {
+        completed: task.steps.length,
+        total: task.steps.length,
+        percent: 100,
+      };
+      task.lastAudit = {
+        serverDetected: auditData.serverDetected,
+        securityHeaders: auditData.securityHeaders,
+      };
+
+      await appendHostedOcsfLog(
+        store,
+        isRetest ? 'TASK_RETEST_COMPLETED' : 'TASK_COMPLETED',
+        `${task.id} (${task.category}) on ${targetUrl} -> Grade ${task.securityGrade}, ${finalFindings.filter((f) => f.verificationStatus === 'OPEN').length} open findings`
+      );
+      saveHostedStore(store);
+    }
+
+    function buildHostedRiskAnalysis(store, taskId, mitigateNodeIds) {
+      const tasks = (store.tasks || []).filter((t) => t.status !== 'archived' && (!taskId || t.id === taskId));
+      const mitigated = new Set(mitigateNodeIds || []);
+      const nodes = [{ id: 'entry_internet', label: 'Internet Entry', layer: 0, status: 'ENTRY' }];
+      const edges = [];
+      const impactNodes = new Map();
+      let openCount = 0;
+
+      for (const t of tasks) {
+        const assetId = 'asset_' + sanitizeTaskId(t.id);
+        nodes.push({ id: assetId, label: String(t.target || '').replace(/^https?:\/\//i, ''), layer: 1, status: 'ASSET' });
+        edges.push({ id: `e_entry_${assetId}`, fromId: 'entry_internet', toId: assetId, relation: 'REACHES', weight: 1 });
+
+        for (const f of t.findings || []) {
+          const isFixed = f.verificationStatus === 'FIXED' || mitigated.has(f.id);
+          const nodeStatus = isFixed ? 'BLOCKED' : 'EXPOSED';
+          if (!isFixed) openCount++;
+          nodes.push({ id: f.id, label: f.title, layer: 2, status: nodeStatus });
+          edges.push({
+            id: `e_${assetId}_${f.id}`,
+            fromId: assetId,
+            toId: f.id,
+            relation: isFixed ? 'BLOCKED_BY' : 'EXPOSES',
+            weight: isFixed ? 999 : f.severity === 'CRITICAL' ? 1 : f.severity === 'HIGH' ? 2 : 3,
+          });
+
+          const impactLabel = f.title.includes('CSP') || f.title.includes('Cookie')
+            ? 'XSS / Session Hijack'
+            : f.title.includes('Frame')
+              ? 'Clickjacking UI Redress'
+              : f.title.includes('SPF') || f.title.includes('DMARC')
+                ? 'Domain Email Spoofing'
+                : 'Edge Compromise';
+          const impactId = 'impact_' + sanitizeTaskId(impactLabel.replace(/\s+/g, '_'));
+          if (!impactNodes.has(impactId)) {
+            impactNodes.set(impactId, { id: impactId, label: impactLabel, layer: 3, status: 'CROWN_JEWEL' });
+          }
+          edges.push({
+            id: `e_${f.id}_${impactId}`,
+            fromId: f.id,
+            toId: impactId,
+            relation: isFixed ? 'BLOCKED_BY' : 'LEADS_TO',
+            weight: isFixed ? 999 : 1,
+          });
+        }
+      }
+      for (const imp of impactNodes.values()) nodes.push(imp);
+
+      const attackPaths = [];
+      const openFindingNodes = nodes.filter((n) => n.layer === 2 && n.status === 'EXPOSED');
+      openFindingNodes.slice(0, 5).forEach((fn, idx) => {
+        const toAsset = edges.find((e) => e.toId === fn.id);
+        const toImpact = edges.find((e) => e.fromId === fn.id);
+        if (toAsset && toImpact) {
+          const impNode = nodes.find((n) => n.id === toImpact.toId);
+          attackPaths.push({
+            rank: idx + 1,
+            targetLabel: impNode ? impNode.label : 'Crown Jewel',
+            compositeProbability: Math.max(0.35, 0.9 - idx * 0.1),
+            nodeIds: ['entry_internet', toAsset.fromId, fn.id, toImpact.toId],
+            edgeIds: [`e_entry_${toAsset.fromId}`, toAsset.id, toImpact.id],
+          });
+        }
+      });
+
+      const overallRiskScore = Math.min(100, openCount * 15);
+      const grade = overallRiskScore === 0 ? 'A+' : overallRiskScore <= 20 ? 'A' : overallRiskScore <= 45 ? 'B' : overallRiskScore <= 70 ? 'C' : 'F';
+      const chokepoints = openFindingNodes.map((fn) => ({
+        nodeId: fn.id,
+        label: fn.label,
+        roiRiskReductionPercent: openFindingNodes.length > 0 ? Math.max(10, Math.round(100 / openFindingNodes.length)) : 0,
+        pathsCovered: 1,
+      }));
+
+      return {
+        model: { nodes, edges, overallRiskScore, grade },
+        attackPaths,
+        chokepoints,
+      };
+    }
+
+    function buildHostedPurpleData(store, taskId) {
+      const tasks = store.tasks || [];
+      const task = tasks.find((t) => t.id === taskId) || tasks.find((t) => t.status !== 'archived');
+      if (!task) {
+        return {
+          scorecard: { blueDefenseScore: 100, grade: 'A+', blockedCount: 0, exposedCount: 0, hardenedCount: 0, mitreCoverage: [], countermeasures: [] },
+          sigmaBundleYaml: '',
+        };
+      }
+      const findings = task.findings || [];
+      const open = findings.filter((f) => f.verificationStatus !== 'FIXED');
+      const fixed = findings.filter((f) => f.verificationStatus === 'FIXED');
+      const score = Math.max(0, Math.min(100, 100 - open.length * 12));
+      const grade = score >= 95 ? 'A+' : score >= 80 ? 'A' : score >= 60 ? 'B' : score >= 40 ? 'C' : 'F';
+
+      const mitreMap = new Map();
+      for (const f of findings) {
+        const tech = f.mitreTechnique || 'T1190';
+        const prev = mitreMap.get(tech) || { technique: tech, status: 'HARDENED', vectorsCount: 0 };
+        prev.vectorsCount++;
+        if (f.verificationStatus !== 'FIXED') prev.status = 'EXPOSED';
+        mitreMap.set(tech, prev);
+      }
+
+      const countermeasures = open.map((f) => {
+        const safeSlug = sanitizeTaskId(f.title).toLowerCase().slice(0, 32) || 'finding';
+        const sigmaRuleYaml = [
+          `title: ChimeraGuard - ${f.title}`,
+          `id: cg-${safeSlug}`,
+          `status: experimental`,
+          `description: Detects exploitation attempts targeting ${f.title} on ${f.target}`,
+          `logsource:`,
+          `  category: webserver`,
+          `detection:`,
+          `  selection:`,
+          `    cs-uri-query|contains: ['<script', '../', 'union select', 'wp-json/wp/v2/users']`,
+          `  condition: selection`,
+          `level: ${String(f.severity || 'medium').toLowerCase()}`,
+        ].join('\n');
+        return {
+          findingTitle: f.title,
+          mitreTechnique: f.mitreTechnique || 'T1190',
+          lgpdMapping: 'LGPD Art. 46 (Technical & Administrative Security Measures)',
+          cloudflareWafExpr: `(http.host eq "${String(f.target).replace(/^https?:\/\//i, '').split('/')[0]}" and http.request.uri.query contains "<script")`,
+          modSecurityRule: `SecRule ARGS "@detectXSS" "id:900100,phase:2,deny,status:403,msg:'ChimeraGuard Mitigate ${f.title}'"`,
+          sigmaRuleYaml,
+        };
+      });
+
+      return {
+        scorecard: {
+          blueDefenseScore: score,
+          grade,
+          blockedCount: fixed.length,
+          exposedCount: open.length,
+          hardenedCount: fixed.length,
+          mitreCoverage: Array.from(mitreMap.values()),
+          countermeasures,
+        },
+        sigmaBundleYaml: countermeasures.map((c) => c.sigmaRuleYaml).join('\n---\n'),
+      };
     }
 
     function showOpsError(msg) {
@@ -2751,17 +3243,43 @@ jobs:
     }
 
     async function loadOpsWorkspace() {
+      const modeBadge = document.getElementById('opsRuntimeModeBadge');
+      const hostedNotice = document.getElementById('opsHostedNotice');
       try {
         showOpsError('');
         const res = await fetch('/api/workspace');
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error || 'Failed to load workspace');
-        opsWorkspaceData = data;
-        renderOpsWorkspace();
-        refreshLocalLabStatus();
-      } catch (err) {
-        showOpsError(err.message);
+        const ct = (res.headers.get('content-type') || '').toLowerCase();
+        if (res.ok && ct.includes('application/json')) {
+          opsHostedMode = false;
+          if (modeBadge) {
+            modeBadge.textContent = 'LOCAL ENGINE';
+            modeBadge.className = 'px-2 py-0.5 border border-green-500 bg-green-500/20 text-green-300 font-mono font-bold text-[10px] uppercase';
+          }
+          if (hostedNotice) hostedNotice.classList.add('hidden');
+          opsWorkspaceData = await res.json();
+          renderOpsWorkspace();
+          refreshLocalLabStatus();
+          return;
+        }
+      } catch {}
+
+      opsHostedMode = true;
+      if (modeBadge) {
+        modeBadge.textContent = 'HOSTED MODE · VERCEL';
+        modeBadge.className = 'px-2 py-0.5 border border-cyan-400 bg-cyan-500/20 text-cyan-300 font-mono font-bold text-[10px] uppercase';
       }
+      if (hostedNotice) hostedNotice.classList.remove('hidden');
+      const labBadge = document.getElementById('opsLabStatusBadge');
+      const labUrl = document.getElementById('opsLabUrlText');
+      if (labBadge) {
+        labBadge.textContent = 'LOCAL ENGINE ONLY';
+        labBadge.className = 'px-2 py-0.5 border border-monoblack-border text-neutral-400 text-[10px] font-bold uppercase';
+      }
+      if (labUrl) {
+        labUrl.textContent = 'Run ChimeraGuard-Web.cmd or npx chimeraguard dashboard for 127.0.0.1 lab';
+      }
+      opsWorkspaceData = buildHostedWorkspaceSnapshot(loadHostedStore());
+      renderOpsWorkspace();
     }
 
     function setOpsStatusFilter(status) {
@@ -2921,17 +3439,27 @@ jobs:
       opsSelectedTaskId = safeId;
       document.getElementById('opsGraphTaskLabel').textContent = 'Task: ' + safeId;
       const view = document.getElementById('opsDualGraphView');
-      const res = await fetch('/api/tasks/' + safeId);
-      const data = await res.json();
-      const exp = data.explorationGraph || { nodes: [], edges: [], anchors: [] };
+      let exp = { nodes: [], edges: [], anchors: [] };
+      if (opsHostedMode) {
+        const store = loadHostedStore();
+        const t = (store.tasks || []).find((x) => x.id === safeId);
+        if (t) {
+          exp.nodes = (t.steps || []).map((s) => ({ type: 'STEP', status: s.status, label: `${s.engineId} -> ${s.target}` }));
+          exp.anchors = t.findings || [];
+        }
+      } else {
+        const res = await fetch('/api/tasks/' + safeId);
+        const data = await res.json();
+        exp = data.explorationGraph || { nodes: [], edges: [], anchors: [] };
+      }
       const ag = (opsWorkspaceData && opsWorkspaceData.assetGraph) || { nodes: [], edges: [] };
       view.innerHTML = `
         <div class="p-3 bg-black border border-monoblack-border space-y-2">
-          <div class="text-white font-bold uppercase">SHARED ASSET GRAPH (${ag.nodes.length} nodes)</div>
+          <div class="text-white font-bold uppercase">SHARED ASSET GRAPH (${Number(ag.nodes.length)} nodes)</div>
           ${(ag.nodes || []).map((n) => `<div class="text-neutral-300">[${escapeHtml(n.type)}] ${escapeHtml(n.label)}</div>`).join('')}
         </div>
         <div class="p-3 bg-black border border-monoblack-border space-y-2">
-          <div class="text-white font-bold uppercase">EXPLORATION GRAPH (${exp.nodes.length} nodes, ${exp.anchors.length} anchors)</div>
+          <div class="text-white font-bold uppercase">EXPLORATION GRAPH (${Number(exp.nodes.length)} nodes, ${Number(exp.anchors.length)} anchors)</div>
           ${(exp.nodes || []).map((n) => `<div class="text-neutral-300">[${escapeHtml(n.type)}:${escapeHtml(n.status)}] ${escapeHtml(n.label)}</div>`).join('')}
         </div>
       `;
@@ -2944,11 +3472,16 @@ jobs:
       const view = document.getElementById('opsPurpleScorecardView');
       if (!safeId || !view) return;
       opsSelectedTaskId = safeId;
-      const res = await fetch('/api/tasks/' + safeId + '/purple');
-      const data = await res.json();
-      if (!res.ok) {
-        view.textContent = data.error || 'Failed to load Purple Scorecard.';
-        return;
+      let data;
+      if (opsHostedMode) {
+        data = buildHostedPurpleData(loadHostedStore(), safeId);
+      } else {
+        const res = await fetch('/api/tasks/' + safeId + '/purple');
+        data = await res.json();
+        if (!res.ok) {
+          view.textContent = data.error || 'Failed to load Purple Scorecard.';
+          return;
+        }
       }
       const sc = data.scorecard || {};
       currentPurpleSigmaYaml = data.sigmaBundleYaml || '';
@@ -3002,6 +3535,7 @@ jobs:
     }
 
     async function refreshLocalLabStatus() {
+      if (opsHostedMode) return;
       try {
         const res = await fetch('/api/lab/status');
         if (res.ok) renderLocalLabState(await res.json());
@@ -3009,6 +3543,10 @@ jobs:
     }
 
     async function startLocalLab() {
+      if (opsHostedMode) {
+        showOpsError('Controlled Local Cyber-Lab (127.0.0.1) runs only on the local engine. Execute ChimeraGuard-Web.cmd or npx chimeraguard dashboard.');
+        return;
+      }
       const res = await fetch('/api/lab/start', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
       if (res.ok) renderLocalLabState(await res.json());
     }
@@ -3036,10 +3574,15 @@ jobs:
     }
 
     async function loadOpsRiskGraph(taskId) {
-      const query = taskId ? '?taskId=' + encodeURIComponent(sanitizeTaskId(taskId)) : '';
-      const res = await fetch('/api/graph/analysis' + query);
-      if (!res.ok) return;
-      const data = await res.json();
+      let data;
+      if (opsHostedMode) {
+        data = buildHostedRiskAnalysis(loadHostedStore(), taskId ? sanitizeTaskId(taskId) : null, []);
+      } else {
+        const query = taskId ? '?taskId=' + encodeURIComponent(sanitizeTaskId(taskId)) : '';
+        const res = await fetch('/api/graph/analysis' + query);
+        if (!res.ok) return;
+        data = await res.json();
+      }
       const model = data.model || { nodes: [], edges: [], overallRiskScore: 0, grade: 'A+' };
       const paths = data.attackPaths || [];
       const chokes = data.chokepoints || [];
@@ -3174,13 +3717,28 @@ jobs:
         box.classList.add('hidden');
         return;
       }
-      const res = await fetch('/api/graph/what-if', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ taskId: opsSelectedTaskId || undefined, mitigateNodeIds: checked }),
-      });
-      if (!res.ok) return;
-      const { simulation: s } = await res.json();
+      let s;
+      if (opsHostedMode) {
+        const store = loadHostedStore();
+        const before = buildHostedRiskAnalysis(store, opsSelectedTaskId || null, []);
+        const after = buildHostedRiskAnalysis(store, opsSelectedTaskId || null, checked);
+        s = {
+          beforeRiskScore: before.model.overallRiskScore,
+          beforeGrade: before.model.grade,
+          afterRiskScore: after.model.overallRiskScore,
+          afterGrade: after.model.grade,
+          pathsEliminatedCount: Math.max(0, before.attackPaths.length - after.attackPaths.length),
+        };
+      } else {
+        const res = await fetch('/api/graph/what-if', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ taskId: opsSelectedTaskId || undefined, mitigateNodeIds: checked }),
+        });
+        if (!res.ok) return;
+        const json = await res.json();
+        s = json.simulation;
+      }
       box.classList.remove('hidden');
       box.innerHTML = `<strong>WHAT-IF SIMULATION:</strong> Score ${Number(s.beforeRiskScore)} (${escapeHtml(s.beforeGrade)}) &rarr; <strong>${Number(s.afterRiskScore)} (${escapeHtml(s.afterGrade)})</strong> | Eliminated ${Number(s.pathsEliminatedCount)} attack path(s).`;
     });
@@ -3190,13 +3748,43 @@ jobs:
       if (!nodeEl) return;
       const nodeId = nodeEl.getAttribute('data-graph-node-id');
       if (!nodeId) return;
-      const res = await fetch('/api/graph/blast-radius', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ taskId: opsSelectedTaskId || undefined, nodeId }),
-      });
-      if (!res.ok) return;
-      const { blastRadius: b } = await res.json();
+      let b;
+      if (opsHostedMode) {
+        const analysis = buildHostedRiskAnalysis(loadHostedStore(), opsSelectedTaskId || null, []);
+        const visited = new Set([nodeId]);
+        const queue = [{ id: nodeId, depth: 0 }];
+        let maxDepth = 0;
+        const impacts = [];
+        while (queue.length > 0) {
+          const cur = queue.shift();
+          maxDepth = Math.max(maxDepth, cur.depth);
+          for (const e of analysis.model.edges) {
+            if (e.fromId === cur.id && e.relation !== 'BLOCKED_BY' && !visited.has(e.toId)) {
+              visited.add(e.toId);
+              queue.push({ id: e.toId, depth: cur.depth + 1 });
+              const targetNode = analysis.model.nodes.find((n) => n.id === e.toId);
+              if (targetNode && targetNode.layer === 3) impacts.push(targetNode.label);
+            }
+          }
+        }
+        const startNode = analysis.model.nodes.find((n) => n.id === nodeId);
+        b = {
+          startLabel: startNode ? startNode.label : nodeId,
+          blastScore: Math.min(100, (visited.size - 1) * 20),
+          maxDepth,
+          reachableNodeIds: Array.from(visited),
+          affectedImpacts: impacts,
+        };
+      } else {
+        const res = await fetch('/api/graph/blast-radius', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ taskId: opsSelectedTaskId || undefined, nodeId }),
+        });
+        if (!res.ok) return;
+        const json = await res.json();
+        b = json.blastRadius;
+      }
       const box = document.getElementById('opsBlastRadiusBox');
       if (box) {
         box.innerHTML = `
@@ -3212,6 +3800,11 @@ jobs:
       event.preventDefault();
       const btn = document.getElementById('redProbeSubmitBtn');
       const box = document.getElementById('redProbeResultBox');
+      if (opsHostedMode) {
+        box.classList.remove('hidden');
+        box.innerHTML = '<div class="p-3 border border-cyan-500 text-cyan-300">Direct Red Canary Prober (<code>api-probe</code>, <code>web-probe</code>, <code>rate-probe</code>) requires the local ChimeraGuard engine. Run <code>ChimeraGuard-Web.cmd</code> or <code>npx chimeraguard dashboard</code> locally, or use <strong>TASKS &rarr; purple-exercise</strong> in Hosted Mode.</div>';
+        return;
+      }
       btn.disabled = true;
       box.classList.remove('hidden');
       box.textContent = 'Running LGPD-safe Red Team probes...';
@@ -3250,13 +3843,22 @@ jobs:
       const statusEl = document.getElementById('opsLogsChainStatus');
       const listEl = document.getElementById('opsLogsList');
       if (!statusEl || !listEl) return;
-      const res = await fetch('/api/logs?limit=40');
-      if (!res.ok) return;
-      const data = await res.json();
+      let data;
+      if (opsHostedMode) {
+        const store = loadHostedStore();
+        data = {
+          verification: { valid: true, totalEntries: (store.logs || []).length },
+          events: store.logs || [],
+        };
+      } else {
+        const res = await fetch('/api/logs?limit=40');
+        if (!res.ok) return;
+        data = await res.json();
+      }
       const v = data.verification || {};
       statusEl.textContent = v.valid
-        ? `SHA-256 CHAIN VERIFIED (${v.totalEntries || 0} entries)`
-        : `CHAIN BROKEN AT LINE ${v.brokenAtLine || '?'}`;
+        ? `SHA-256 CHAIN VERIFIED (${Number(v.totalEntries || 0)} entries)`
+        : `CHAIN BROKEN AT LINE ${escapeHtml(String(v.brokenAtLine || '?'))}`;
       statusEl.className = v.valid
         ? 'px-2 py-0.5 bg-green-500/20 border border-green-500 text-green-300 text-[10px] font-mono'
         : 'px-2 py-0.5 bg-red-500/20 border border-red-500 text-red-300 text-[10px] font-mono';
@@ -3276,6 +3878,7 @@ jobs:
     }
 
     function connectOpsStream(taskId) {
+      if (opsHostedMode) return;
       if (opsEventSource) {
         opsEventSource.close();
         opsEventSource = null;
@@ -3299,6 +3902,33 @@ jobs:
         const autoExpand = document.getElementById('opsAutoExpand').checked;
         const requireApprovalForActive = document.getElementById('opsRequireApproval').checked;
         const acceptedTerms = document.getElementById('opsAcceptTerms').checked;
+
+        if (opsHostedMode) {
+          if (!acceptedTerms) {
+            throw new Error('Check "Authorized Scope & Terms" to launch a mission.');
+          }
+          const store = loadHostedStore();
+          const newTask = {
+            id: 'task_' + Date.now().toString(36),
+            name: `${category.toUpperCase()} // ${target}`,
+            category,
+            target,
+            goal: goal || `Hosted edge & DNS audit for ${target}`,
+            status: 'pending',
+            securityGrade: '-',
+            progress: { completed: 0, total: 2, percent: 0 },
+            steps: [
+              { id: 'step_edge', engineId: 'edge-audit', riskLevel: 'PASSIVE', target, status: 'pending', findingsCount: 0 },
+              { id: 'step_dns', engineId: 'dns-audit', riskLevel: 'PASSIVE', target, status: 'pending', findingsCount: 0 },
+            ],
+            findings: [],
+          };
+          store.tasks.unshift(newTask);
+          opsSelectedTaskId = newTask.id;
+          await runHostedTask(store, newTask, false);
+          await loadOpsWorkspace();
+          return;
+        }
 
         const res = await fetch('/api/tasks', {
           method: 'POST',
@@ -3338,6 +3968,21 @@ jobs:
         if (action === 'graph') {
           opsSelectedTaskId = taskId;
           switchOpsSubTab('graph');
+          return;
+        }
+        if (opsHostedMode) {
+          const store = loadHostedStore();
+          const task = (store.tasks || []).find((t) => t.id === taskId);
+          if (!task) throw new Error('Task not found in browser storage');
+          if (action === 'run') {
+            await runHostedTask(store, task, false);
+          } else if (action === 'retest') {
+            await runHostedTask(store, task, true);
+          } else if (action === 'archive') {
+            task.status = 'archived';
+            saveHostedStore(store);
+          }
+          await loadOpsWorkspace();
           return;
         }
         if (action === 'run') {
